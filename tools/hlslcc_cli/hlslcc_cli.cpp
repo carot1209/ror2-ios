@@ -8,6 +8,7 @@ struct R : HLSLccReflection {
   void OnDiagnostics(const std::string& e,int l,bool err) override { fprintf(stderr,"%s: %s (%d)\n",err?"LOI":"canh bao",e.c_str(),l); }
   void OnConstantBufferBinding(const std::string& n,int i) override { if(gOut)fprintf(gOut,"cb %s %d\n",n.c_str(),i); }
   void OnTextureBinding(const std::string& n,int i,int s,bool,HLSLCC_TEX_DIMENSION d,bool) override { if(gOut)fprintf(gOut,"tex %s %d %d dim=%d\n",n.c_str(),i,s,(int)d); }
+  void OnBufferBinding(const std::string& n,int i,bool u) override { if(gOut)fprintf(gOut,"buf %s %d %d\n",n.c_str(),i,(int)u); }
   void OnInputBinding(const std::string& n,int i) override { if(gOut)fprintf(gOut,"in %s %d\n",n.c_str(),i); }
 };
 
