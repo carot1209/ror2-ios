@@ -1,0 +1,49 @@
+# Biên dịch project Xcode (lấy từ repo private) thành IPA chưa ký, rồi gửi IPA và log về repo private.
+# Không dùng artifact hay cache, không in mã ra log, vì repo này mở.
+name: build-ipa
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag release trong repo private, chứa xcode.zip
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+      TAG: ${{ inputs.tag }}
+      DATA_REPO: ${{ github.repository_owner }}/ror2-assets
+    steps:
+      - name: Tải project từ repo private
+        run: |
+          test -n "$GH_TOKEN" || { echo "Thiếu secret ASSETS_TOKEN"; exit 1; }
+          cd "$RUNNER_TEMP" && mkdir dl xc
+          gh release download "$TAG" -R "$DATA_REPO" -p 'xcode.zip*' -D dl
+          if ls dl/xcode.zip.0* >/dev/null 2>&1; then cat dl/xcode.zip.0* > dl/xcode.zip; fi
+          ditto -x -k dl/xcode.zip xc
+          # zip tạo trên Windows làm mất quyền thực thi
+          cd xc && find . -type f \( -name '*.sh' -o -path '*IL2CPP/build/deploy*' \) -print0 | while IFS= read -r -d '' f; do
+            case "$(file -b "$f")" in *Mach-O*|*script*) chmod +x "$f";; esac; done
+      - name: Biên dịch (không ký)
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"; xcodebuild -version
+          cd "$RUNNER_TEMP/xc"
+          xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ENABLE_BITCODE=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || true
+          echo "số dòng lỗi: $(grep -c 'error:' "$RUNNER_TEMP/xcodebuild.log" || true)"
+          grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/xcodebuild.log"
+      - name: Đóng gói IPA
+        run: |
+          cd "$RUNNER_TEMP" && APP=$(ls -d dd/Build/Products/Release-iphoneos/*.app)
+          test -f "$APP/Frameworks/UnityFramework.framework/UnityFramework"; test -f "$APP/Data/globalgamemanagers"
+          mkdir Payload && cp -R "$APP" Payload/ && zip -qry app.ipa Payload && ls -la app.ipa
+      - name: Gửi kết quả về repo private
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"; for f in app.ipa xcodebuild.log; do if [ -f "$f" ]; then gh release upload "$TAG" "$f" -R "$DATA_REPO" --clobber; fi; done

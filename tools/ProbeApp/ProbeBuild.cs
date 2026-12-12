@@ -1,0 +1,13 @@
+using System.IO; using UnityEditor; using UnityEditor.SceneManagement; using UnityEngine; using UnityEngine.Rendering;
+public static class ProbeBuild {
+  static void Setup(string src, BuildTargetGroup g) { Directory.CreateDirectory("Assets/StreamingAssets"); foreach (var f in Directory.GetFiles("Assets/StreamingAssets")) File.Delete(f); foreach (var f in Directory.GetFiles("Bundles/" + src)) File.Copy(f, "Assets/StreamingAssets/" + Path.GetFileName(f)); 
+    var s = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var c = new GameObject("cam").AddComponent<Camera>(); c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = Color.black; c.cullingMask = 0; new GameObject("probe").AddComponent<Probe>(); EditorSceneManager.SaveScene(s, "Assets/Main.unity"); AssetDatabase.Refresh();
+    PlayerSettings.companyName = "local"; PlayerSettings.productName = "BundleProbe"; PlayerSettings.SetApplicationIdentifier(g, "local.bundleprobe.ios"); PlayerSettings.stripEngineCode = false; PlayerSettings.SetManagedStrippingLevel(g, ManagedStrippingLevel.Minimal); PlayerSettings.colorSpace = ColorSpace.Linear; }
+  static void Build(BuildTarget t, string o) { var r = BuildPipeline.BuildPlayer(new[] { "Assets/Main.unity" }, o, t, BuildOptions.None); Debug.Log("[SPIKE] " + t + " " + r.summary.result + " loi=" + r.summary.totalErrors); if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(3); }
+  public static void Win() { Setup("Win", BuildTargetGroup.Standalone); PlayerSettings.fullScreenMode = FullScreenMode.Windowed; PlayerSettings.defaultScreenWidth = 960; PlayerSettings.defaultScreenHeight = 540; Build(BuildTarget.StandaloneWindows64, "Build/win/BundleProbe.exe"); }
+  public static void IOS() { Setup("iOS", BuildTargetGroup.iOS); var g = BuildTargetGroup.iOS; PlayerSettings.SetScriptingBackend(g, ScriptingImplementation.IL2CPP); PlayerSettings.SetArchitecture(g, 1); PlayerSettings.iOS.targetOSVersionString = "15.0"; PlayerSettings.iOS.appleEnableAutomaticSigning = false; PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false); PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { GraphicsDeviceType.Metal }); PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft; PlayerSettings.statusBarHidden = true; PlayerSettings.iOS.requiresFullScreen = true;
+    Build(BuildTarget.iOS, "Build/ios"); 
+#if UNITY_IOS
+    var pp = "Build/ios/Info.plist"; var d = new UnityEditor.iOS.Xcode.PlistDocument(); d.ReadFromFile(pp); d.root.SetBoolean("UIFileSharingEnabled", true); d.root.SetBoolean("LSSupportsOpeningDocumentsInPlace", true); d.WriteToFile(pp); Debug.Log("[SPIKE] plist OK");
+#endif
+  } }
