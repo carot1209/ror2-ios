@@ -3,7 +3,7 @@ using System; using System.Collections; using System.Collections.Generic; using 
 public class Probe : MonoBehaviour {
   static StreamWriter log; readonly List<string> lines = new List<string>(); readonly List<(string n, Texture t)> shots = new List<(string, Texture)>(); int errs, missing; Vector2 scroll; Mesh quad; bool busy;
   void L(string s) { lines.Add(s); log.WriteLine(s); log.Flush(); }
-  void Awake() { Application.targetFrameRate = 30; Screen.sleepTimeout = SleepTimeout.NeverSleep;
+  void Awake() { QualitySettings.SetQualityLevel(2, true); /* cùng mức Medium trên mọi máy, nếu không lọc texture khác nhau làm lệch ảnh */ Application.targetFrameRate = 30; Screen.sleepTimeout = SleepTimeout.NeverSleep;
     log = new StreamWriter(Path.Combine(Application.persistentDataPath, "probe_log.txt"), false, new UTF8Encoding(false));
     Application.logMessageReceived += (m, st, t) => { if (busy) return; if (m.Contains("referenced script")) { missing++; return; } busy = true; if (t != LogType.Log) { errs++; if (errs < 60) L("[" + t + "] " + m.Split('\n')[0]); } busy = false; }; }
   IEnumerator Start() {

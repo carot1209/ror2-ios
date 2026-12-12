@@ -1,13 +1,13 @@
 // Chuyển bundle Windows (đã cài) sang iOS: đổi nền tảng đích 19 -> 9, giải nén DXT1/DXT5 thành RGBA32.
 // Phép thử nạp: shader CHƯA dịch. Không bao giờ ghi vào thư mục game.
-// Dùng: BundleConv <bundle vào> <bundle ra>
+// Dùng: BundleConv <bundle vào> <bundle ra> [target, mặc định 9 = iOS; 19 = giữ Windows để đối chứng riêng bước texture]
 using AssetsTools.NET; using AssetsTools.NET.Extra;
 string src=Path.GetFullPath(args[0]),dst=Path.GetFullPath(args[1]);
 if(dst.Contains("Epic Games",StringComparison.OrdinalIgnoreCase)||src==dst){Console.Error.WriteLine("Từ chối ghi vào thư mục game");return 2;}
 var am=new AssetsManager(); var b=am.LoadBundleFile(src,true); var dirs=b.file.BlockAndDirInfo.DirectoryInfos;
 for(int k=0;k<dirs.Count;k++){ if(!b.file.IsAssetsFile(k))continue; var i=am.LoadAssetsFileFromBundle(b,k,false);
  Console.WriteLine($"{dirs[k].Name}: target={i.file.Metadata.TargetPlatform} unity={i.file.Metadata.UnityVersion} typetree={i.file.Metadata.TypeTreeEnabled} assets={i.file.AssetInfos.Count}");
- i.file.Metadata.TargetPlatform=9;
+ i.file.Metadata.TargetPlatform=args.Length>2?uint.Parse(args[2]):9;
  foreach(var a in i.file.GetAssetsOfType(28)){ var f=am.GetBaseField(i,a); int fmt=f["m_TextureFormat"].AsInt,w=f["m_Width"].AsInt,h=f["m_Height"].AsInt,mips=f["m_MipCount"].AsInt,imgs=Math.Max(1,f["m_ImageCount"].AsInt);
   string n=f["m_Name"].AsString; if(fmt is not(10 or 12)){Console.WriteLine($"  giu {n} fmt={fmt}");continue;}
   var data=f["image data"].AsByteArray; var sd=f["m_StreamData"]; long size=sd["size"].AsLong;
