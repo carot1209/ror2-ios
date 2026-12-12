@@ -1,0 +1,10 @@
+using AssetsTools.NET; using AssetsTools.NET.Extra; using AssetsTools.NET.Extra.Decompressors.LZ4;
+var am=new AssetsManager(); var b=am.LoadBundleFile(args[0],true);
+for(int k=0;k<b.file.BlockAndDirInfo.DirectoryInfos.Count;k++){ if(!b.file.IsAssetsFile(k))continue; var i=am.LoadAssetsFileFromBundle(b,k,false);
+ foreach(var a in i.file.GetAssetsOfType(48)){ var f=am.GetBaseField(i,a); var cb=f["compressedBlob"]["Array"]; var raw=cb.Value==null?cb.Children.Select(x=>x.AsByte).ToArray():cb.AsByteArray;
+  var o=f["offsets"]["Array"][0]["Array"];var c=f["compressedLengths"]["Array"][0]["Array"];var d=f["decompressedLengths"]["Array"][0]["Array"]; var seg=new List<byte[]>();
+  for(int s=0;s<o.Children.Count;s++){ var u=new byte[(int)d[s].AsUInt]; using var lz=new Lz4DecoderStream(new MemoryStream(raw,(int)o[s].AsUInt,(int)c[s].AsUInt)); int r=0,n; while(r<u.Length&&(n=lz.Read(u,r,u.Length-r))>0)r+=n; seg.Add(u); }
+  int cnt=BitConverter.ToInt32(seg[0],0); Console.WriteLine($"{f["m_ParsedForm"]["m_Name"].AsString} segs={seg.Count} entries={cnt}");
+  for(int e=0;e<cnt;e++){ int of=BitConverter.ToInt32(seg[0],4+e*12),ln=BitConverter.ToInt32(seg[0],8+e*12),sg=BitConverter.ToInt32(seg[0],12+e*12); Console.WriteLine($"#{e} off={of} len={ln} seg={sg}");
+   if(e is 0 or 1 or 4 or 5 or 8 or 9 or 12){ int m=Math.Min(ln,ln>900?112:480); for(int x=0;x<m;x+=32)Console.WriteLine("   "+string.Join(" ",Enumerable.Range(0,Math.Min(8,(m-x+3)/4)).Select(q=>BitConverter.ToInt32(seg[sg],of+x+q*4).ToString("x8")))+"  "+new string(Enumerable.Range(0,Math.Min(32,m-x)).Select(q=>(char)seg[sg][of+x+q]).Select(ch=>ch>=32&&ch<127?ch:'.').ToArray())); } }
+  foreach(var s in f["m_ParsedForm"]["m_SubShaders"]["Array"])foreach(var p in s["m_Passes"]["Array"])foreach(var pn in new[]{"progVertex","progFragment"}){ Console.WriteLine(pn+" sub="+string.Join(",",p[pn]["m_PlayerSubPrograms"]["Array"].Children.SelectMany(t=>t["Array"].Children).Select(z=>z["m_BlobIndex"].AsUInt+":t"+z["m_GpuProgramType"].AsInt))+" param="+string.Join(",",p[pn]["m_ParameterBlobIndices"]["Array"].Children.SelectMany(t=>t["Array"].Children).Select(z=>z.AsUInt))); } } }

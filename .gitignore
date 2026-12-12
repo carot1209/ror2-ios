@@ -1,0 +1,16 @@
+# Chỉ cho phép mã tự viết. Dữ liệu game nằm ở repo private.
+bin/
+obj/
+out/
+*.bundle
+*.metal
+*.dxbc
+*.dll
+*.exe
+*.ipa
+*.zip
+*.gz
+*.assets
+*.resS
+*.bnk
+*.wem
