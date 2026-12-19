@@ -11,6 +11,9 @@
 //     SearchableAttributeNames.txt có sẵn trong game) thay cho ScanAllAssemblies(). Đo trên iPhone 11 Pro Max (shell-v5):
 //     quét reflection mọi thành viên của mọi kiểu trong Awake của scene đầu lâu hơn 19,5 giây, iOS giết app (0x8BADF00D).
 //     Trước khi vá, kiểm file danh sách khớp với attribute thật trong DLL (đọc bằng Cecil); lệch thì dừng.
+//  6. RoR2.dll Console.CacheConVars(): ghi ConVarNames.txt vào Application.temporaryCachePath thay vì streamingAssetsPath.
+//     Đo trên iPhone (shell-v8): UnauthorizedAccessException ".../Data/Raw/ConVarNames.txt", khởi động dừng ở 6%.
+//     Chỗ đọc file (InternalInitConVars*) vẫn đọc bản có sẵn trong StreamingAssets như bản PC.
 // Gọi: R2Patcher <thư mục Managed của game> <thư mục ra>. Chỉ ghi RoR2.dll vào thư mục ra; DLL gốc không bị sửa.
 using Mono.Cecil; using Mono.Cecil.Cil; using Mono.Cecil.Rocks;
 string src = Path.GetFullPath(args[0]), dst = Path.GetFullPath(args[1]);
@@ -52,6 +55,15 @@ foreach (var ins in rinit.Body.Instructions)
     if (ins.OpCode == OpCodes.Call && ins.Operand is MethodReference mr && mr.DeclaringType.FullName == "UnityEngine.Application" && mr.Name == "get_dataPath")
     { ins.Operand = new MethodReference("get_persistentDataPath", mr.ReturnType, mr.DeclaringType); n++; }
 if (n != 1) throw new Exception($"RunReport.Init: thay {n} cho dataPath, mong 1");
+{
+    var con = m.GetType("RoR2.Console") ?? throw new Exception("khong thay RoR2.Console");
+    var cc = One(con, "CacheConVars", 0); int k = 0;
+    foreach (var ins in cc.Body.Instructions)
+        if (ins.OpCode == OpCodes.Call && ins.Operand is MethodReference mr2 && mr2.DeclaringType.FullName == "UnityEngine.Application" && mr2.Name == "get_streamingAssetsPath")
+        { ins.Operand = new MethodReference("get_temporaryCachePath", mr2.ReturnType, mr2.DeclaringType); k++; }
+    if (k != 1) throw new Exception($"Console.CacheConVars: thay {k} cho streamingAssetsPath, mong 1");
+    Console.WriteLine("  Console.CacheConVars: ghi ConVarNames.txt vao temporaryCachePath");
+}
 Console.WriteLine("  RunReport.Init: dataPath -> persistentDataPath");
 asm.Write(Path.Combine(dst, "RoR2.dll"));
 Console.WriteLine("ghi " + Path.Combine(dst, "RoR2.dll"));
