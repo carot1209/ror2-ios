@@ -32,6 +32,9 @@ namespace RoR2iOS
             }
             else Debug.Log("[R2] khong co " + bundleDir + ", bundle doc trong app");
             Debug.Log("[R2] da gan moc iOS");
+            // Dò lỗi shell-v5 (dừng sau "SCANNING ASSEMBLIES"): quét thử trước game, ghi Documents/ror2_scan.txt.
+            Debug.Log("[R2] ScanProbe bat dau");
+            ScanProbe.Run();
         }
 
         static string Redirect(IResourceLocation loc)
