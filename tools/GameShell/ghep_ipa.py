@@ -9,9 +9,10 @@ Unity.ResourceManager.dll). Một bundle có m_Crc khác 0; bundle đã chuyển
 trắng cho đủ độ dài cũ, vì chuỗi trong m_ExtraDataString có tiền tố độ dài).
 
 Gọi (Git Bash):
-  python -I tools/GameShell/ghep_ipa.py <app.ipa từ CI> <thư mục bundle LZ4> "<thư mục Risk of Rain 2_Data>" <ipa ra> [--chi-app]
+  python -I tools/GameShell/ghep_ipa.py <app.ipa từ CI> <thư mục bundle LZ4> "<thư mục Risk of Rain 2_Data>" <ipa ra> [--chi-app | --bo-sung]
 --chi-app: chỉ sửa catalog, KHÔNG thêm bundle (IPA ~80 MB). Bundle khi đó đọc từ Documents/RoR2Bundles trên máy
 (Boot.Redirect), người dùng chép một lần bằng gói của goi_du_lieu.py. Người dùng yêu cầu 19/12: mỗi bản mới chỉ build IPA.
+--bo-sung: chỉ thêm các *.bundle có mặt trong <thư mục bundle LZ4> (bản vá riêng ưu tiên đọc từ app trước Documents).
 Kiểm sau khi ghi: đủ số bundle, cỡ từng bundle, catalog đúng, zip đọc lại được (CRC zip từng file)."""
 import base64, json, os, re, sys, zipfile
 
@@ -42,14 +43,29 @@ def sua_catalog(raw: bytes):
 
 def main(a):
     chi_app = "--chi-app" in a
-    ipa_vao, bdir, game, ipa_ra = [x for x in a if x != "--chi-app"][:4]
+    bo_sung = "--bo-sung" in a
+    if chi_app and bo_sung:
+        sys.exit("Khong dung chung --chi-app va --bo-sung")
+    ipa_vao, bdir, game, ipa_ra = [x for x in a if x not in ("--chi-app", "--bo-sung")][:4]
     if "epic games" in os.path.abspath(ipa_ra).lower():
         sys.exit("Tu choi ghi vao thu muc game")
     sa = os.path.join(game, "StreamingAssets", "aa")
     goc = sorted(f for f in os.listdir(os.path.join(sa, "StandaloneWindows64")) if f.endswith(".bundle"))
-    for f in goc:
-        if not os.path.isfile(os.path.join(bdir, f)):
-            sys.exit("Thieu bundle: " + f)
+    goc_set = set(goc)
+    if chi_app:
+        can_them = []
+    elif bo_sung:
+        can_them = sorted(f for f in os.listdir(bdir) if f.endswith(".bundle"))
+        if not can_them:
+            sys.exit("--bo-sung nhung khong co .bundle nao trong " + bdir)
+        la = [f for f in can_them if f not in goc_set]
+        if la:
+            sys.exit("Bundle khong co trong game goc: " + la[0])
+    else:
+        for f in goc:
+            if not os.path.isfile(os.path.join(bdir, f)):
+                sys.exit("Thieu bundle: " + f)
+        can_them = goc
     cat, sua = sua_catalog(open(os.path.join(sa, "catalog.json"), "rb").read())
     print(f"catalog: dat {sua} m_Crc ve 0")
     if sua != 1:
@@ -73,7 +89,7 @@ def main(a):
             ni.compress_type = info.compress_type
             zo.writestr(ni, data)
         tong = 0
-        for f in ([] if chi_app else goc):
+        for f in can_them:
             p = os.path.join(bdir, f)
             ni = zipfile.ZipInfo(base + "StandaloneWindows64/" + f, (2026, 1, 1, 0, 0, 0))
             ni.external_attr = 0o100644 << 16
@@ -85,12 +101,12 @@ def main(a):
                         break
                     d.write(b)
             tong += os.path.getsize(p)
-        if not chi_app:
-            print(f"them {len(goc)} bundle, {tong / 1e9:.2f} GB")
+        if can_them:
+            print(f"them {len(can_them)} bundle, {tong / 1e6:.1f} MB")
     # Kiểm lại
     zk = zipfile.ZipFile(ipa_ra)
     ten = {i.filename: i.file_size for i in zk.infolist()}
-    for f in ([] if chi_app else goc):
+    for f in can_them:
         if ten.get(base + "StandaloneWindows64/" + f) != os.path.getsize(os.path.join(bdir, f)):
             sys.exit("Sai co bundle trong IPA: " + f)
     if zk.read(cat_name) != cat:
@@ -102,6 +118,9 @@ def main(a):
         if any("/StandaloneWindows64/" in n for n in ten):
             sys.exit("--chi-app nhung IPA van co bundle")
         print(f"kiem OK (chi app, bundle doc tu Documents/RoR2Bundles): catalog dung, zip doc lai duoc; {os.path.getsize(ipa_ra) / 1e6:.0f} MB")
+        return
+    if bo_sung:
+        print(f"kiem OK (bo sung {len(can_them)} bundle uu tien trong app): dung co, catalog dung, zip doc lai duoc; {os.path.getsize(ipa_ra) / 1e6:.0f} MB")
         return
     print(f"kiem OK: {len(goc)}/{len(goc)} bundle dung co, catalog dung, zip doc lai duoc; {os.path.getsize(ipa_ra) / 1e9:.2f} GB")
 

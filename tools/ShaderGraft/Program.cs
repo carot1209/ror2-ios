@@ -4,6 +4,7 @@
 //   File dữ liệu ngoài bundle (đã qua DataConv) không có type tree: cấy từ kho (TypeTreeKho), ghi ra cũng không type tree.
 using AssetsTools.NET; using AssetsTools.NET.Extra; using AssetsTools.NET.Extra.Decompressors.LZ4; using System.Diagnostics; using System.Security.Cryptography; using System.Text;
 if (args.Length > 0 && args[0] == "--stats") return Stats.Run(args[1..]);
+if (args.Length > 0 && args[0] == "--rechunk") return Rechunk.Run(args[1..]);
 const int Version=0x0c0a75ba; string src=Path.GetFullPath(args[0]),dst=Path.GetFullPath(args[1]),exe=Path.GetFullPath(args[2]),tmp=Path.GetFullPath(args[3]);
 if(dst.Contains("Epic Games",StringComparison.OrdinalIgnoreCase)||src==dst){Console.Error.WriteLine("Từ chối ghi vào thư mục game");return 2;}
 foreach(var d in new[]{"dx","mt","out"})Directory.CreateDirectory(Path.Combine(tmp,d));
@@ -58,10 +59,14 @@ int total=0; foreach(var(wo,wi)in work.Select((x,n)=>(x,n))){ var f=wo.f; var ba
   x.pr["m_ParameterBlobIndices"]["Array"][x.t]["Array"][x.v].AsUInt=(uint)Put(m.par); sp["m_BlobIndex"].AsUInt=(uint)Put(w.Done()); sp["m_GpuProgramType"].AsInt=x.vs?23:24; }
  foreach(var s in f["m_ParsedForm"]["m_SubShaders"]["Array"])foreach(var p in s["m_Passes"]["Array"])foreach(var pn in new[]{"progVertex","progFragment"}){ foreach(var an in new[]{"m_PlayerSubPrograms","m_ParameterBlobIndices"}){ var t=p[pn][an]["Array"]; if(t.Children.Count==0)continue; if(t.Children.Count!=4||Enumerable.Range(0,3).Any(q=>t[q]["Array"].Children.Count>0))throw new Exception(wo.name+": tier la"); var full=t[3]["Array"].Children; for(int q=0;q<3;q++)t[q]["Array"].Children=full; t[3]["Array"].Children=new(); }
   foreach(var arr in p[pn]["m_CommonParameters"].Children)arr["Array"].Children.Clear(); }
- // Chia đoạn như bản gốc: đoạn 0 mở đầu bằng bảng (số entry; mỗi entry offset, độ dài, số đoạn), offset tính trong đoạn của nó.
- // Mỗi đoạn tối đa SegMax byte (giới hạn tự đặt; xem "doan goc" trong log để so với game).
- const int SegMax=8<<20; var segs=new List<MemoryStream>{new()}; var tab=new List<(int off,int len,int sg)>(); long cur=4+12*ent.Count;
- foreach(var e in ent){ if(cur+e.Length>SegMax&&cur>(segs.Count==1?4+12*ent.Count:0)){segs.Add(new());cur=0;} tab.Add(((int)cur,e.Length,segs.Count-1)); cur+=e.Length; }
+ // Chia đoạn đúng định dạng Unity 2021.3 (đo từ "doan goc" và báo cáo sập shell-v11):
+ //  - 1 đoạn (bảng + mọi entry <= SegMax): đoạn 0 chứa bảng nối tiếp các entry (sg = 0).
+ //  - Nhiều đoạn (> SegMax): đoạn 0 CHỈ chứa bảng mục lục (4 + 12*N byte); mọi entry nằm từ đoạn 1 trở đi (sg >= 1).
+ //    Khi Shader.maximumChunksOverride > 0, Unity lấy chỉ số đoạn bằng sg - 1; để entry ở sg = 0 sẽ tràn về -1 và sập.
+ const int SegMax=1<<20; long headLen=4L+12L*ent.Count, totLen=headLen+ent.Sum(e=>(long)e.Length);
+ var segs=new List<MemoryStream>{new()}; var tab=new List<(int off,int len,int sg)>();
+ if(totLen<=SegMax){ long cur=headLen; foreach(var e in ent){ tab.Add(((int)cur,e.Length,0)); cur+=e.Length; } }
+ else{ segs.Add(new()); long cur=0; foreach(var e in ent){ if(cur+e.Length>SegMax&&cur>0){ segs.Add(new()); cur=0; } tab.Add(((int)cur,e.Length,segs.Count-1)); cur+=e.Length; } }
  var head=new Wr(); head.I(ent.Count); foreach(var(off,len,sg)in tab){head.I(off);head.I(len);head.I(sg);} segs[0].Write(head.Done()); for(int q=0;q<ent.Count;q++)segs[tab[q].sg].Write(ent[q]);
  var raws=segs.Select(z=>z.ToArray()).ToList(); var cbs2=raws.Select(z=>LZ4ps.LZ4Codec.Encode32HC(z,0,z.Length)).ToList(); var cb=cbs2.SelectMany(z=>z).ToArray();
  f["platforms"]["Array"][0].AsUInt=14; foreach(var(n,vals)in new[]{("offsets",cbs2.Select((z,q)=>cbs2.Take(q).Sum(y=>y.Length)).ToList()),("compressedLengths",cbs2.Select(z=>z.Length).ToList()),("decompressedLengths",raws.Select(z=>z.Length).ToList())}){ var r=f[n]["Array"][0]["Array"]; var tmpl=r[0]; r.Children=vals.Select(v=>{ var c=ValueBuilder.DefaultValueFieldFromTemplate(tmpl.TemplateField); c.AsUInt=(uint)v; return c; }).ToList(); }

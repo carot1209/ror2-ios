@@ -16,10 +16,13 @@ namespace RoR2iOS
 {
     public static class Boot
     {
-        // Bundle đặt ở Documents/<BundleFolder>/<tên>.bundle (người dùng chép một lần). Không có thì đọc trong app.
+        // Bundle đặt ở Documents/<BundleFolder>/<tên>.bundle (người dùng chép một lần). Nếu trong app có bản vá riêng
+        // (Data/Raw/aa/StandaloneWindows64/<tên>.bundle) thì ưu tiên bản trong app trước rồi mới lấy phần còn lại ở Documents.
         public const string BundleFolder = "RoR2Bundles";
         static string bundleDir;
         static bool useBundleDir;
+        static string appBundleDir;
+        static System.Collections.Generic.HashSet<string> appBundles;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -49,6 +52,17 @@ namespace RoR2iOS
         public const int ExpectedBundles = 1723;
         static void FindBundleDir()
         {
+            appBundleDir = Path.Combine(Application.streamingAssetsPath, "aa", "StandaloneWindows64");
+            if (Directory.Exists(appBundleDir))
+            {
+                var inApp = Directory.GetFiles(appBundleDir, "*.bundle");
+                if (inApp.Length > 0)
+                {
+                    appBundles = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                    foreach (var f in inApp) appBundles.Add(Path.GetFileName(f));
+                    Debug.Log($"[R2] bundle trong app (uu tien): {appBundles.Count} file");
+                }
+            }
             var docs = Application.persistentDataPath;
             int best = 0;
             foreach (var d in Directory.GetDirectories(docs, BundleFolder + "*"))
@@ -74,10 +88,16 @@ namespace RoR2iOS
         {
             var id = loc.InternalId;
             MemProbe.OnLocation(loc, id);
-            if (useBundleDir && id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
+            if (id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
             {
-                var p = Path.Combine(bundleDir, id.Substring(Math.Max(id.LastIndexOf('/'), id.LastIndexOf('\\')) + 1));
-                if (File.Exists(p)) return p;
+                var name = id.Substring(Math.Max(id.LastIndexOf('/'), id.LastIndexOf('\\')) + 1);
+                if (appBundles != null && appBundles.Contains(name))
+                    return Path.Combine(appBundleDir, name);
+                if (useBundleDir)
+                {
+                    var p = Path.Combine(bundleDir, name);
+                    if (File.Exists(p)) return p;
+                }
             }
             return id;
         }
