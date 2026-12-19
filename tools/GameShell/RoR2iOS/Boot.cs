@@ -31,25 +31,52 @@ namespace RoR2iOS
             Environment.CurrentDirectory = work;
             Debug.Log("[R2] thu muc hien hanh: " + Environment.CurrentDirectory);
             PlatformSystems.iosHook = Hook;
-            bundleDir = Path.Combine(Application.persistentDataPath, BundleFolder);
-            useBundleDir = Directory.Exists(bundleDir);
-            Debug.Log(useBundleDir ? "[R2] bundle doc tu " + bundleDir : "[R2] khong co " + bundleDir + ", bundle doc trong app");
+            FindBundleDir();
             Addressables.InternalIdTransformFunc = Redirect;
             // shell-v9 hết RAM khi nạp nội dung (2.299 MB). Texture 1/2 cạnh (= lệnh master_texture_limit 1 của game, chỉnh lại
             // được trong cài đặt; game lưu giá trị vào config.cfg). Chưa đo được phần texture chiếm bao nhiêu: MemProbe sẽ in.
             QualitySettings.masterTextureLimit = 1;
-            Debug.Log("[R2] masterTextureLimit = 1");
+            // Shader: đo trên PC, 280 shader game nạp lúc khởi động giải nén ra 362 MB (blob chia đoạn <= 8 MiB); log v10:
+            // bước "Shader Loading" tăng RAM ~410 MB. Giữ tối đa 1 đoạn giải nén mỗi shader, đoạn khác giải nén khi cần.
+            Shader.maximumChunksOverride = 1;
+            Debug.Log("[R2] masterTextureLimit = 1, Shader.maximumChunksOverride = 1");
             MemProbe.Install();
             Debug.Log("[R2] da gan moc iOS");
         }
 
+        // Bundle ở Documents: thư mục RoR2Bundles do app Tệp giải nén RoR2Bundles.zip (goi_du_lieu.py). Nếu tên trùng, app Tệp
+        // đặt "RoR2Bundles 2": chọn thư mục RoR2Bundles* có nhiều .bundle nhất. Đủ bundle thì xóa zip đã giải nén cho đỡ 2,6 GB.
+        public const int ExpectedBundles = 1723;
+        static void FindBundleDir()
+        {
+            var docs = Application.persistentDataPath;
+            int best = 0;
+            foreach (var d in Directory.GetDirectories(docs, BundleFolder + "*"))
+            {
+                int n = Directory.GetFiles(d, "*.bundle").Length;
+                if (n > best) { best = n; bundleDir = d; }
+            }
+            useBundleDir = best > 0;
+            if (!useBundleDir) { Debug.Log("[R2] khong co Documents/" + BundleFolder + ", bundle doc trong app"); return; }
+            Debug.Log($"[R2] bundle doc tu {bundleDir}: {best}/{ExpectedBundles} file");
+            if (best < ExpectedBundles) Debug.LogError("[R2] THIEU BUNDLE trong " + bundleDir + ": giai nen chua xong hoac thieu file");
+            var zip = Path.Combine(docs, BundleFolder + ".zip");
+            if (best >= ExpectedBundles && File.Exists(zip))
+            {
+                try { File.Delete(zip); Debug.Log("[R2] da xoa " + zip + " (da giai nen du)"); }
+                catch (Exception e) { Debug.Log("[R2] khong xoa duoc zip: " + e.Message); }
+            }
+        }
+
+        // InternalId trên iOS có dạng ".../Data/Raw/aa\StandaloneWindows64\x.bundle" (catalog dùng '\'; đo trong log v10),
+        // nên Path.GetFileName trên iOS không tách được: tự cắt sau '/' hoặc '\' cuối.
         static string Redirect(IResourceLocation loc)
         {
             var id = loc.InternalId;
             MemProbe.OnLocation(loc, id);
             if (useBundleDir && id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
             {
-                var p = Path.Combine(bundleDir, Path.GetFileName(id));
+                var p = Path.Combine(bundleDir, id.Substring(Math.Max(id.LastIndexOf('/'), id.LastIndexOf('\\')) + 1));
                 if (File.Exists(p)) return p;
             }
             return id;

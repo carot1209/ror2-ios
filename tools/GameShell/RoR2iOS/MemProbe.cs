@@ -40,6 +40,26 @@ namespace RoR2iOS
             Debug.Log($"[R2] bundle #{bundleCount} t={Time.realtimeSinceStartup:F1} {Path.GetFileName(id)}");
         }
 
+        // Log v10: masterTextureLimit đặt ở Boot bị đưa về 0 khi game đọc config.cfg (lệnh master_texture_limit, Archive;
+        // config do bản trước lưu). Đặt lại 1 ngay khi Console nạp config xong, trước LoadGameContent. Game lưu lại giá trị 1.
+        bool texSet;
+        void Update()
+        {
+            if (texSet || !RoR2.Console.loadingIsComplete) return;
+            texSet = true;
+            int old = QualitySettings.masterTextureLimit;
+            QualitySettings.masterTextureLimit = 1;
+            Debug.Log($"[R2] sau config: masterTextureLimit {old} -> 1");
+        }
+
+        static System.Reflection.FieldInfo pctField = typeof(RoR2.RoR2Application).GetField("loadGameContentPercentage",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        static string Percent()
+        {
+            var app = RoR2.RoR2Application.instance;
+            return app != null && pctField != null ? pctField.GetValue(app) + "%" : "?";
+        }
+
         IEnumerator Start()
         {
             var wait = new WaitForSecondsRealtime(3f);
@@ -80,7 +100,7 @@ namespace RoR2iOS
                 }
                 int clips = Resources.FindObjectsOfTypeAll<AnimationClip>().Length;
                 int gos = Resources.FindObjectsOfTypeAll<GameObject>().Length;
-                Debug.Log($"[R2] nap ({why}) t={Time.realtimeSinceStartup:F1}: bundle {bundleCount}, texture {texN} = {texBytes / MB:F0} MB (bo {limit} mip), " +
+                Debug.Log($"[R2] nap ({why}) t={Time.realtimeSinceStartup:F1}: noi dung {Percent()}, bundle {bundleCount}, texture {texN} = {texBytes / MB:F0} MB (bo {limit} mip), " +
                           $"mesh {meshN} = {meshBytes / MB:F0} MB (doc duoc {meshReadable / MB:F0}), clip {clips}, GameObject {gos}");
             }
             catch (Exception e) { Debug.Log("[R2] MemProbe loi: " + e.Message); }

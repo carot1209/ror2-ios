@@ -44,7 +44,15 @@ jobs:
           cd "$RUNNER_TEMP" && APP=$(ls -d dd/Build/Products/Release-iphoneos/*.app)
           test -f "$APP/Frameworks/UnityFramework.framework/UnityFramework"; test -f "$APP/Data/globalgamemanagers"
           mkdir Payload && cp -R "$APP" Payload/ && zip -qry app.ipa Payload && ls -la app.ipa
+          # Bản thứ hai: ký tạm (ad-hoc) kèm entitlement increased-memory-limit, để công cụ sideload giữ lại nếu profile cho phép.
+          # Kiểm trên máy bằng dòng "[R2] RAM app con dung duoc" (2.339 MB khi không có).
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0"><dict><key>com.apple.developer.kernel.increased-memory-limit</key><true/></dict></plist>' > ent.plist
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/ && A2=$(ls -d Payload/*.app)
+          codesign -f -s - "$A2/Frameworks/UnityFramework.framework" && codesign -f -s - --entitlements ent.plist "$A2"
+          codesign -d --entitlements - "$A2" 2>&1 | grep -c increased-memory-limit
+          zip -qry app_mem.ipa Payload && ls -la app_mem.ipa
       - name: Gửi kết quả về repo private
         if: always()
         run: |
-          cd "$RUNNER_TEMP"; for f in app.ipa xcodebuild.log; do if [ -f "$f" ]; then gh release upload "$TAG" "$f" -R "$DATA_REPO" --clobber; fi; done
+          cd "$RUNNER_TEMP"; for f in app.ipa app_mem.ipa xcodebuild.log; do if [ -f "$f" ]; then gh release upload "$TAG" "$f" -R "$DATA_REPO" --clobber; fi; done
