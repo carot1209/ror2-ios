@@ -7,6 +7,10 @@
 //  4. AK.Wwise.Unity.API.dll: DllImport("AkSoundEngine") -> "__Internal", và sinh AkStub.c: mỗi hàm Wwise một bản rỗng trả 0
 //     (âm thanh im lặng; khi có thư viện Wwise iOS thật thì bỏ AkStub.c và liên kết thư viện đó). AkStub.c sinh ra từ DLL
 //     nên chỉ nằm ở thư mục ra, không đưa lên repo mở.
+//  5. HGCSharpUtils.dll: SearchableAttribute.Initialize() gọi LoadCachedAssemblies() (đọc StreamingAssets/
+//     SearchableAttributeNames.txt có sẵn trong game) thay cho ScanAllAssemblies(). Đo trên iPhone 11 Pro Max (shell-v5):
+//     quét reflection mọi thành viên của mọi kiểu trong Awake của scene đầu lâu hơn 19,5 giây, iOS giết app (0x8BADF00D).
+//     Trước khi vá, kiểm file danh sách khớp với attribute thật trong DLL (đọc bằng Cecil); lệch thì dừng.
 // Gọi: R2Patcher <thư mục Managed của game> <thư mục ra>. Chỉ ghi RoR2.dll vào thư mục ra; DLL gốc không bị sửa.
 using Mono.Cecil; using Mono.Cecil.Cil; using Mono.Cecil.Rocks;
 string src = Path.GetFullPath(args[0]), dst = Path.GetFullPath(args[1]);
@@ -80,6 +84,44 @@ using (var ak = AssemblyDefinition.ReadAssembly(Path.Combine(src, "AK.Wwise.Unit
     foreach (var d in types.Values) c.WriteLine(d);
     foreach (var l in stubs.Values) c.WriteLine(l);
     Console.WriteLine($"  Wwise: {moved} DllImport -> __Internal, {stubs.Count} ham rong, {types.Count} kieu struct");
+}
+// 5. SearchableAttribute dùng danh sách có sẵn
+{
+    string listPath = Path.Combine(Path.GetDirectoryName(src)!, "StreamingAssets", "SearchableAttributeNames.txt");
+    var lines = File.ReadAllLines(listPath); var fromFile = new HashSet<string>(); int li = 0;
+    while (li < lines.Length) { var tn = lines[li++]; if (string.IsNullOrEmpty(tn)) continue; int cnt = int.Parse(lines[li++]); fromFile.Add(tn + "|"); for (int q = 0; q < cnt; q++) fromFile.Add(tn + "|" + lines[li++]); }
+    var fromDll = new HashSet<string>();
+    bool IsSearchable(CustomAttribute ca) { var t = ca.AttributeType.Resolve(); while (t != null) { if (t.FullName == "HG.Reflection.SearchableAttribute") return true; t = t.BaseType?.Resolve(); } return false; }
+    foreach (var f in Directory.GetFiles(src, "*.dll"))
+    {
+        AssemblyDefinition a; try { a = AssemblyDefinition.ReadAssembly(f, new ReaderParameters { AssemblyResolver = res }); } catch (BadImageFormatException) { continue; }
+        using (a)
+        {
+            if (!a.CustomAttributes.Any(c => c.AttributeType.FullName == "HG.Reflection.SearchableAttribute/OptInAttribute")) continue;
+            foreach (var t in a.MainModule.GetTypes())
+            {
+                string tn = t.FullName.Replace('/', '+'); bool any = false;
+                if (t.CustomAttributes.Any(IsSearchable)) any = true;
+                foreach (var mem in t.Methods.Cast<IMemberDefinition>().Concat(t.Fields).Concat(t.Properties).Concat(t.Events).Concat(t.NestedTypes))
+                    if (mem.CustomAttributes.Any(IsSearchable)) { fromDll.Add(tn + "|" + mem.Name); any = true; }
+                if (any) fromDll.Add(tn + "|");
+            }
+        }
+    }
+    var thieu = fromDll.Except(fromFile).ToList(); var thua = fromFile.Except(fromDll).ToList();
+    Console.WriteLine($"  SearchableAttribute: DLL {fromDll.Count} muc, file {fromFile.Count} muc, file thieu {thieu.Count}, file thua {thua.Count}");
+    foreach (var x in thieu.Take(10)) Console.WriteLine("    thieu " + x); foreach (var x in thua.Take(10)) Console.WriteLine("    thua " + x);
+    if (thieu.Count > 0) throw new Exception("SearchableAttributeNames.txt thieu muc so voi DLL, khong va");
+
+    using var hg = AssemblyDefinition.ReadAssembly(Path.Combine(src, "HGCSharpUtils.dll"), new ReaderParameters { AssemblyResolver = res });
+    var sa = hg.MainModule.GetType("HG.Reflection.SearchableAttribute");
+    var init = sa.Methods.Single(x => x.Name == "Initialize" && x.Parameters.Count == 0);
+    var scanAll = sa.Methods.Single(x => x.Name == "ScanAllAssemblies" && x.Parameters.Count == 0);
+    var cached = sa.Methods.Single(x => x.Name == "LoadCachedAssemblies" && x.Parameters.Count == 0);
+    int nc = 0; foreach (var ins in init.Body.Instructions) if (ins.OpCode == OpCodes.Call && ins.Operand is MethodReference r && r.Resolve() == scanAll) { ins.Operand = cached; nc++; }
+    if (nc != 1) throw new Exception($"Initialize: thay {nc} cho, mong 1");
+    hg.Write(Path.Combine(dst, "HGCSharpUtils.dll"));
+    Console.WriteLine("  SearchableAttribute.Initialize: ScanAllAssemblies -> LoadCachedAssemblies");
 }
 return 0;
 
