@@ -1,7 +1,7 @@
 // So bundle gốc với bundle đã chuyển; in metadata binding của một shader. Chỉ đọc.
 using AssetsTools.NET; using AssetsTools.NET.Extra;
 Dictionary<(string,long),(int t,byte[] d)> Load(string p,bool bind){ var r=new Dictionary<(string,long),(int,byte[])>(); var am=new AssetsManager(); var b=am.LoadBundleFile(p,true);
- for(int k=0;k<b.file.BlockAndDirInfo.DirectoryInfos.Count;k++){ if(!b.file.IsAssetsFile(k))continue; var i=am.LoadAssetsFileFromBundle(b,k,false);
+ for(int k=0;k<b.file.BlockAndDirInfo.DirectoryInfos.Count;k++){ if(!b.file.IsAssetsFile(k)||(b.file.BlockAndDirInfo.DirectoryInfos[k].Flags&4)==0)continue; var i=am.LoadAssetsFileFromBundle(b,k,false);
   foreach(var a in i.file.AssetInfos){ var rd=i.file.Reader; rd.Position=a.GetAbsoluteByteOffset(i.file); r[(i.name,a.PathId)]=(a.TypeId,rd.ReadBytes((int)a.ByteSize));
    if(bind&&a.TypeId==48){ var f=am.GetBaseField(i,a); foreach(var s in f["m_ParsedForm"]["m_SubShaders"]["Array"])foreach(var q in s["m_Passes"]["Array"])foreach(var pn in new[]{"progVertex","progFragment"}){ 
      var ni=q["m_NameIndices"]["Array"].Children.ToDictionary(z=>z["second"].AsInt,z=>z["first"].AsString); var c=q[pn]["m_CommonParameters"];

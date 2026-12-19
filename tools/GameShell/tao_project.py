@@ -58,6 +58,10 @@ for n in ("ShellProbe.cs", "ShellProbe.asmdef"):
 ios = os.path.join(proj, "Assets/Plugins/iOS")
 os.makedirs(ios, exist_ok=True)
 shutil.copy2(os.path.join(here, "../../native/ios_plugins/RoR2IOSPlugins.m"), os.path.join(ios, "RoR2IOSPlugins.m"))
+# Wwise rỗng do R2Patcher sinh (cùng với AK.Wwise.Unity.API.dll đã đổi DllImport sang __Internal).
+if patched:
+    shutil.copy2(os.path.join(patched, "AkStub.c"), os.path.join(ios, "AkStub.c"))
+    print("chep AkStub.c")
 if patched:
     r2 = os.path.join(proj, "Assets/RoR2iOS")
     os.makedirs(r2, exist_ok=True)

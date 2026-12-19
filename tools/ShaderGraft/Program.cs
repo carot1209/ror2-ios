@@ -9,7 +9,7 @@ if(dst.Contains("Epic Games",StringComparison.OrdinalIgnoreCase)||src==dst){Cons
 foreach(var d in new[]{"dx","mt","out"})Directory.CreateDirectory(Path.Combine(tmp,d));
 string kho=args.Length>5&&args[4]=="--kho"?Path.GetFullPath(args[5]):null; bool isB; using(var fs=File.OpenRead(src)){var h=new byte[7];fs.ReadExactly(h);isB=Encoding.ASCII.GetString(h)=="UnityFS";}
 var am=new AssetsManager(); BundleFileInstance b=null; List<AssetBundleDirectoryInfo> dirs=null; var insts=new List<AssetsFileInstance>();
-if(isB){ b=am.LoadBundleFile(src,true); dirs=b.file.BlockAndDirInfo.DirectoryInfos; for(int k=0;k<dirs.Count;k++)if(b.file.IsAssetsFile(k))insts.Add(am.LoadAssetsFileFromBundle(b,k,false)); }
+if(isB){ b=am.LoadBundleFile(src,true); dirs=b.file.BlockAndDirInfo.DirectoryInfos; for(int k=0;k<dirs.Count;k++)if(b.file.IsAssetsFile(k)&&(dirs[k].Flags&4)!=0)insts.Add(am.LoadAssetsFileFromBundle(b,k,false)); }
 else{ if(kho==null)throw new Exception("file khong phai bundle: can --kho"); var fi=am.LoadAssetsFile(src,false); Console.WriteLine($"cay type tree {Kho.Inject(fi.file,kho)}/{fi.file.Metadata.TypeTreeTypes.Count} loai"); insts.Add(fi); }
  var work=new List<(AssetsFileInstance i,AssetFileInfo a,AssetTypeValueField f,string name,List<byte[]> seg)>(); var progs=new Dictionary<string,(Params P,bool vs)>(); var ids=new Dictionary<(int,string),string>(); int skipped=0;
 static byte[] Arr(AssetTypeValueField f)=>f.Value==null?f.Children.Select(x=>x.AsByte).ToArray():f.AsByteArray;
@@ -21,18 +21,28 @@ foreach(var i in insts){ if(i.file.Metadata.TargetPlatform!=9)throw new Exceptio
   bool other=f["m_ParsedForm"]["m_SubShaders"]["Array"].Children.SelectMany(s=>s["m_Passes"]["Array"].Children).Any(p=>new[]{"progGeometry","progHull","progDomain"}.Any(n=>p[n]["m_PlayerSubPrograms"]["Array"].Children.Any(t=>t["Array"].Children.Count>0))); if(other){Console.WriteLine($"  bo qua {name}: co geometry/tessellation");skipped++;continue;}
   var raw=Arr(f["compressedBlob"]["Array"]); var o=f["offsets"]["Array"][0]["Array"];var c=f["compressedLengths"]["Array"][0]["Array"];var d=f["decompressedLengths"]["Array"][0]["Array"]; var seg=new List<byte[]>();
   for(int s=0;s<o.Children.Count;s++){ var u=new byte[(int)d[s].AsUInt]; using var lz=new Lz4DecoderStream(new MemoryStream(raw,(int)o[s].AsUInt,(int)c[s].AsUInt)); int r=0,n; while(r<u.Length&&(n=lz.Read(u,r,u.Length-r))>0)r+=n; seg.Add(u); }
+  if(o.Children.Count>1||seg[0].Length>(8<<20))Console.WriteLine($"  doan goc {name}: "+string.Join(",",seg.Select(z=>z.Length)));
   int wi=work.Count; work.Add((i,a,f,name,seg));
   foreach(var x in Variants(f)){ var P=Ni(f,x.key,x.pr); UnityParams.Blob(Entry(seg,(int)x.pr["m_ParameterBlobIndices"]["Array"][x.t]["Array"][x.v].AsUInt).ToArray(),P); var e=Entry(seg,(int)x.pr["m_PlayerSubPrograms"]["Array"][x.t]["Array"][x.v]["m_BlobIndex"].AsUInt).ToArray(); var pe=Parse(e); int q=pe.data.AsSpan().IndexOf("DXBC"u8); if(q<0)throw new Exception(name+": khong co DXBC");
    var full=Rdef.Add(pe.data.AsSpan(q).ToArray(),P); var id=Convert.ToHexString(SHA1.HashData(full))[..16]; ids[(wi,x.key)]=id; if(progs.TryAdd(id,(P,x.vs)))File.WriteAllBytes(Path.Combine(tmp,"dx",id+".dxbc"),full); } } }
 Params Ni(AssetTypeValueField f,string key,AssetTypeValueField pr){ var z=key.Split('.'); var p=f["m_ParsedForm"]["m_SubShaders"]["Array"][int.Parse(z[0])]["m_Passes"]["Array"][int.Parse(z[1])]; return UnityParams.Common(pr["m_CommonParameters"],p["m_NameIndices"]["Array"].Children.ToDictionary(q=>q["second"].AsInt,q=>q["first"].AsString)); }
 static (byte[] kw,byte[] data,byte[] tail) Parse(byte[] e){ int p=24,n=BitConverter.ToInt32(e,p); p+=4; for(int q=0;q<n;q++){int l=BitConverter.ToInt32(e,p); p+=4+((l+3)&~3);} var kw=e[24..p]; int len=BitConverter.ToInt32(e,p); p+=4; var data=e[p..(p+len)]; p+=(len+3)&~3; return(kw,data,e[p..]); }
 // 2. Dịch
-File.WriteAllLines(Path.Combine(tmp,"list.txt"),progs.Keys); var psi=new ProcessStartInfo(exe){RedirectStandardOutput=true,RedirectStandardError=true}; foreach(var z in new[]{Path.Combine(tmp,"list.txt"),Path.Combine(tmp,"dx"),Path.Combine(tmp,"mt")})psi.ArgumentList.Add(z);
-using(var pr=Process.Start(psi)!){ var er=pr.StandardError.ReadToEndAsync(); var so=pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); int ok=so.Split('\n').Count(l=>l.StartsWith("OK ")); Console.WriteLine($"dich {ok}/{progs.Count}"); if(ok!=progs.Count)throw new Exception("dich thieu"); }
+// HLSLcc có thể sập (segfault) trên một chương trình: ghi chương trình đó là lỗi rồi chạy tiếp phần còn lại.
+// Chương trình FAIL hoặc làm sập được đưa vào bad: shader chứa nó giữ nguyên D3D11 (bước 4), không làm hỏng cả bundle.
+var bad=new Dictionary<string,string>(); var todo=progs.Keys.ToList(); int okAll=0;
+while(todo.Count>0){ File.WriteAllLines(Path.Combine(tmp,"list.txt"),todo); var psi=new ProcessStartInfo(exe){RedirectStandardOutput=true,RedirectStandardError=true}; foreach(var z in new[]{Path.Combine(tmp,"list.txt"),Path.Combine(tmp,"dx"),Path.Combine(tmp,"mt")})psi.ArgumentList.Add(z);
+ string so; int code; using(var pr=Process.Start(psi)!){ var er=pr.StandardError.ReadToEndAsync(); so=pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); code=pr.ExitCode; }
+ var done=new HashSet<string>(); string? cur=null;
+ foreach(var l in so.Split('\n').Select(z=>z.TrimEnd('\r'))){ if(l.StartsWith("BEGIN ")){cur=l[6..];continue;} if(l.StartsWith("OK ")){okAll++;done.Add(l[3..]);cur=null;} else if(l.StartsWith("FAIL ")){bad[l[5..]]="hlslcc FAIL";done.Add(l[5..]);cur=null;} }
+ if(cur!=null){ bad[cur]="hlslcc sap (ma thoat "+code+")"; done.Add(cur); Console.WriteLine($"  hlslcc sap o {cur}"); }
+ else if(done.Count<todo.Count) throw new Exception("hlslcc dung giua chung, ma thoat "+code);
+ todo=todo.Where(z=>!done.Contains(z)).ToList(); }
+Console.WriteLine($"dich {okAll}/{progs.Count}, loi {bad.Count}");
 // 3. Dựng entry
-var metal=new Dictionary<string,(byte[] par,string src,List<(string,int)> inp)>(); var bad=new Dictionary<string,string>();
+var metal=new Dictionary<string,(byte[] par,string src,List<(string,int)> inp)>();
 // Chương trình chưa hỗ trợ (instancing, structured buffer...) không làm dừng cả file: shader chứa nó được giữ nguyên D3D11 và ghi tên ở bước 4.
-foreach(var(id,(P,vs))in progs){ try{ var bind=File.ReadAllLines(Path.Combine(tmp,"mt",id+".metal.bind")).Select(l=>l.Split(' ')).Where(l=>l.Length>2).ToList(); if(bind.Any(l=>l[0]=="buf"))throw new Exception("structured buffer"); var(s,cbs)=Msl.Merge(File.ReadAllText(Path.Combine(tmp,"mt",id+".metal")),vs); File.WriteAllText(Path.Combine(tmp,"out",id+".metal"),s+"\n"+Msl.Asserts(s,cbs));
+foreach(var(id,(P,vs))in progs){ if(bad.ContainsKey(id))continue; try{ var bind=File.ReadAllLines(Path.Combine(tmp,"mt",id+".metal.bind")).Select(l=>l.Split(' ')).Where(l=>l.Length>2).ToList(); if(bind.Any(l=>l[0]=="buf"))throw new Exception("structured buffer"); var(s,cbs)=Msl.Merge(File.ReadAllText(Path.Combine(tmp,"mt",id+".metal")),vs); File.WriteAllText(Path.Combine(tmp,"out",id+".metal"),s+"\n"+Msl.Asserts(s,cbs));
  var w=new Wr(); w.I(Version); w.I(cbs.Count+1); w.S("");w.I(0);w.I(0);w.I(0);
  foreach(var c in cbs){ w.S(c.Name); w.I(c.Size);
   // Khối instancing: không biến thường, một struct mảng (tên, offset 0, cỡ mảng, cỡ phần tử Metal) như Unity tự ghi (đo từ RefInst iOS).
@@ -48,10 +58,15 @@ int total=0; foreach(var(wo,wi)in work.Select((x,n)=>(x,n))){ var f=wo.f; var ba
   x.pr["m_ParameterBlobIndices"]["Array"][x.t]["Array"][x.v].AsUInt=(uint)Put(m.par); sp["m_BlobIndex"].AsUInt=(uint)Put(w.Done()); sp["m_GpuProgramType"].AsInt=x.vs?23:24; }
  foreach(var s in f["m_ParsedForm"]["m_SubShaders"]["Array"])foreach(var p in s["m_Passes"]["Array"])foreach(var pn in new[]{"progVertex","progFragment"}){ foreach(var an in new[]{"m_PlayerSubPrograms","m_ParameterBlobIndices"}){ var t=p[pn][an]["Array"]; if(t.Children.Count==0)continue; if(t.Children.Count!=4||Enumerable.Range(0,3).Any(q=>t[q]["Array"].Children.Count>0))throw new Exception(wo.name+": tier la"); var full=t[3]["Array"].Children; for(int q=0;q<3;q++)t[q]["Array"].Children=full; t[3]["Array"].Children=new(); }
   foreach(var arr in p[pn]["m_CommonParameters"].Children)arr["Array"].Children.Clear(); }
- var head=new Wr(); head.I(ent.Count); int at=4+12*ent.Count; foreach(var e in ent){head.I(at);head.I(e.Length);head.I(0);at+=e.Length;} foreach(var e in ent)head.B(e); var blob=head.Done(); if(blob.Length>16<<20)throw new Exception("blob >16MB, can chia doan"); var cb=LZ4ps.LZ4Codec.Encode32HC(blob,0,blob.Length);
- f["platforms"]["Array"][0].AsUInt=14; foreach(var(n,v)in new[]{("offsets",0),("compressedLengths",cb.Length),("decompressedLengths",blob.Length)}){ var r=f[n]["Array"][0]["Array"]; r.Children=r.Children.Take(1).ToList(); r[0].AsUInt=(uint)v; }
- var ca=f["compressedBlob"]["Array"]; if(ca.Value==null||ca.Children?.Count>0)throw new Exception("compressedBlob khong phai byte array"); ca.AsByteArray=cb; wo.a.SetNewData(f); Console.WriteLine($"  ghep {wo.name}: {ent.Count} entry, {blob.Length} byte"); }
+ // Chia đoạn như bản gốc: đoạn 0 mở đầu bằng bảng (số entry; mỗi entry offset, độ dài, số đoạn), offset tính trong đoạn của nó.
+ // Mỗi đoạn tối đa SegMax byte (giới hạn tự đặt; xem "doan goc" trong log để so với game).
+ const int SegMax=8<<20; var segs=new List<MemoryStream>{new()}; var tab=new List<(int off,int len,int sg)>(); long cur=4+12*ent.Count;
+ foreach(var e in ent){ if(cur+e.Length>SegMax&&cur>(segs.Count==1?4+12*ent.Count:0)){segs.Add(new());cur=0;} tab.Add(((int)cur,e.Length,segs.Count-1)); cur+=e.Length; }
+ var head=new Wr(); head.I(ent.Count); foreach(var(off,len,sg)in tab){head.I(off);head.I(len);head.I(sg);} segs[0].Write(head.Done()); for(int q=0;q<ent.Count;q++)segs[tab[q].sg].Write(ent[q]);
+ var raws=segs.Select(z=>z.ToArray()).ToList(); var cbs2=raws.Select(z=>LZ4ps.LZ4Codec.Encode32HC(z,0,z.Length)).ToList(); var cb=cbs2.SelectMany(z=>z).ToArray();
+ f["platforms"]["Array"][0].AsUInt=14; foreach(var(n,vals)in new[]{("offsets",cbs2.Select((z,q)=>cbs2.Take(q).Sum(y=>y.Length)).ToList()),("compressedLengths",cbs2.Select(z=>z.Length).ToList()),("decompressedLengths",raws.Select(z=>z.Length).ToList())}){ var r=f[n]["Array"][0]["Array"]; var tmpl=r[0]; r.Children=vals.Select(v=>{ var c=ValueBuilder.DefaultValueFieldFromTemplate(tmpl.TemplateField); c.AsUInt=(uint)v; return c; }).ToList(); }
+ var ca=f["compressedBlob"]["Array"]; if(ca.Value==null||ca.Children?.Count>0)throw new Exception("compressedBlob khong phai byte array"); ca.AsByteArray=cb; wo.a.SetNewData(f); Console.WriteLine($"  ghep {wo.name}: {ent.Count} entry, doan {string.Join(",",raws.Select(z=>z.Length))} byte"); }
 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-if(isB){ for(int k=0;k<dirs.Count;k++)if(b.file.IsAssetsFile(k))dirs[k].SetNewData(am.LoadAssetsFileFromBundle(b,k,false).file); using(var w=new AssetsFileWriter(dst))b.file.Write(w); }
+if(isB){ for(int k=0;k<dirs.Count;k++)if(b.file.IsAssetsFile(k)&&(dirs[k].Flags&4)!=0)dirs[k].SetNewData(am.LoadAssetsFileFromBundle(b,k,false).file); using(var w=new AssetsFileWriter(dst))b.file.Write(w); }
 else{ insts[0].file.Metadata.TypeTreeEnabled=false; using(var w=new AssetsFileWriter(dst))insts[0].file.Write(w,0); } am.UnloadAll(true); Console.WriteLine($"shader={work.Count} bo qua={skipped} variant={total}"); return 0;
 class Wr{ MemoryStream m=new(); public void I(int v)=>m.Write(BitConverter.GetBytes(v)); public void B(byte[] x)=>m.Write(x); public void Pad(){while(m.Position%4!=0)m.WriteByte(0);} public void S(string s){var x=Encoding.UTF8.GetBytes(s);I(x.Length);B(x);Pad();} public void Var(V v,int off){S(v.N);I(v.Type);I(v.Rows);I(v.Cols);I(v.Mat?1:0);I(v.Arr);I(off);} public byte[] Done()=>m.ToArray(); }
