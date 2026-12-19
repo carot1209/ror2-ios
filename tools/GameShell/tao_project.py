@@ -38,4 +38,12 @@ os.makedirs(ed, exist_ok=True)
 here = os.path.dirname(os.path.abspath(__file__))
 for n in ("ShellBuild.cs", "ShellBuild.Editor.asmdef"):
     shutil.copy2(os.path.join(here, "Editor", n), os.path.join(ed, n))
+pr = os.path.join(proj, "Assets/Probe")
+os.makedirs(pr, exist_ok=True)
+for n in ("ShellProbe.cs", "ShellProbe.asmdef"):
+    shutil.copy2(os.path.join(here, "Probe", n), os.path.join(pr, n))
+# Plugin native (log vào Documents, đo RAM): Unity chép mọi file trong Assets/Plugins/iOS vào project Xcode.
+ios = os.path.join(proj, "Assets/Plugins/iOS")
+os.makedirs(ios, exist_ok=True)
+shutil.copy2(os.path.join(here, "../../native/ios_plugins/RoR2IOSPlugins.m"), os.path.join(ios, "RoR2IOSPlugins.m"))
 print("dll", len(pre), "module", len(mods))

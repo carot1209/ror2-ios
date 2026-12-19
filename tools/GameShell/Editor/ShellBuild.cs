@@ -9,6 +9,10 @@ public static class ShellBuild
     {
         var s = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
         new GameObject("cam").AddComponent<Camera>();
+        // ShellProbe: ghi log xác nhận code game nạp được trên máy (Assets/Probe). Tìm bằng tên để asmdef Editor không phải tham chiếu nó.
+        var probe = System.Type.GetType("ShellProbe, ShellProbe");
+        if (probe != null) new GameObject("probe").AddComponent(probe);
+        Debug.Log("[SHELL] ShellProbe: " + (probe != null));
         EditorSceneManager.SaveScene(s, "Assets/Main.unity");
         AssetDatabase.Refresh();
         var g = BuildTargetGroup.iOS;
@@ -24,8 +28,17 @@ public static class ShellBuild
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { GraphicsDeviceType.Metal });
         PlayerSettings.colorSpace = ColorSpace.Linear;
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+        PlayerSettings.statusBarHidden = true;
+        PlayerSettings.iOS.requiresFullScreen = true;
         var r = BuildPipeline.BuildPlayer(new[] { "Assets/Main.unity" }, "Build/ios", BuildTarget.iOS, BuildOptions.None);
         Debug.Log("[SHELL] " + r.summary.result + " loi=" + r.summary.totalErrors + " canh_bao=" + r.summary.totalWarnings + " giay=" + (int)r.summary.totalTime.TotalSeconds);
         if (r.summary.result != BuildResult.Succeeded) EditorApplication.Exit(3);
+#if UNITY_IOS
+        // Hiện thư mục app trong app Tệp, để người dùng lấy được ror2_log.txt.
+        var pp = "Build/ios/Info.plist"; var d = new UnityEditor.iOS.Xcode.PlistDocument(); d.ReadFromFile(pp);
+        d.root.SetBoolean("UIFileSharingEnabled", true); d.root.SetBoolean("LSSupportsOpeningDocumentsInPlace", true); d.WriteToFile(pp);
+        Debug.Log("[SHELL] plist OK");
+#endif
     }
 }
