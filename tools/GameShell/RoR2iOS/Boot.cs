@@ -19,6 +19,7 @@ namespace RoR2iOS
         // Bundle đặt ở Documents/<BundleFolder>/<tên>.bundle (người dùng chép một lần). Không có thì đọc trong app.
         public const string BundleFolder = "RoR2Bundles";
         static string bundleDir;
+        static bool useBundleDir;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -31,19 +32,22 @@ namespace RoR2iOS
             Debug.Log("[R2] thu muc hien hanh: " + Environment.CurrentDirectory);
             PlatformSystems.iosHook = Hook;
             bundleDir = Path.Combine(Application.persistentDataPath, BundleFolder);
-            if (Directory.Exists(bundleDir))
-            {
-                Addressables.InternalIdTransformFunc = Redirect;
-                Debug.Log("[R2] bundle doc tu " + bundleDir);
-            }
-            else Debug.Log("[R2] khong co " + bundleDir + ", bundle doc trong app");
+            useBundleDir = Directory.Exists(bundleDir);
+            Debug.Log(useBundleDir ? "[R2] bundle doc tu " + bundleDir : "[R2] khong co " + bundleDir + ", bundle doc trong app");
+            Addressables.InternalIdTransformFunc = Redirect;
+            // shell-v9 hết RAM khi nạp nội dung (2.299 MB). Texture 1/2 cạnh (= lệnh master_texture_limit 1 của game, chỉnh lại
+            // được trong cài đặt; game lưu giá trị vào config.cfg). Chưa đo được phần texture chiếm bao nhiêu: MemProbe sẽ in.
+            QualitySettings.masterTextureLimit = 1;
+            Debug.Log("[R2] masterTextureLimit = 1");
+            MemProbe.Install();
             Debug.Log("[R2] da gan moc iOS");
         }
 
         static string Redirect(IResourceLocation loc)
         {
             var id = loc.InternalId;
-            if (id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
+            MemProbe.OnLocation(loc, id);
+            if (useBundleDir && id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
             {
                 var p = Path.Combine(bundleDir, Path.GetFileName(id));
                 if (File.Exists(p)) return p;
