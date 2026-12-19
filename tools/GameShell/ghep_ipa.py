@@ -50,7 +50,12 @@ def main(a):
     if "epic games" in os.path.abspath(ipa_ra).lower():
         sys.exit("Tu choi ghi vao thu muc game")
     sa = os.path.join(game, "StreamingAssets", "aa")
-    goc = sorted(f for f in os.listdir(os.path.join(sa, "StandaloneWindows64")) if f.endswith(".bundle"))
+    cat_raw = open(os.path.join(sa, "catalog.json"), "rb").read()
+    sw_dir = os.path.join(sa, "StandaloneWindows64")
+    if os.path.isdir(sw_dir):
+        goc = sorted(f for f in os.listdir(sw_dir) if f.endswith(".bundle"))
+    else:
+        goc = sorted({os.path.basename(x.replace("\\", "/")) for x in json.loads(cat_raw.decode("utf-8")).get("m_InternalIds", []) if x.endswith(".bundle")})
     goc_set = set(goc)
     if chi_app:
         can_them = []
@@ -66,7 +71,7 @@ def main(a):
             if not os.path.isfile(os.path.join(bdir, f)):
                 sys.exit("Thieu bundle: " + f)
         can_them = goc
-    cat, sua = sua_catalog(open(os.path.join(sa, "catalog.json"), "rb").read())
+    cat, sua = sua_catalog(cat_raw)
     print(f"catalog: dat {sua} m_Crc ve 0")
     if sua != 1:
         sys.exit("Mong dung 1 m_Crc khac 0 (do tren ban 1.723 bundle); catalog da doi, xem lai")
