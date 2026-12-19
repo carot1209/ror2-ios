@@ -23,6 +23,12 @@ namespace RoR2iOS
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
+            // Thư mục hiện hành trên iOS là "/" (chỉ đọc). ModLoader của game tạo "<thư mục hiện hành>/Mods" trong hàm khởi tạo
+            // tĩnh; đo trên iPhone (shell-v7): UnauthorizedAccessException "/Mods", khởi động dừng ở 4%. Chuyển vào Library của app.
+            var work = Path.Combine(Path.GetDirectoryName(Application.persistentDataPath), "Library", "RoR2");
+            Directory.CreateDirectory(work);
+            Environment.CurrentDirectory = work;
+            Debug.Log("[R2] thu muc hien hanh: " + Environment.CurrentDirectory);
             PlatformSystems.iosHook = Hook;
             bundleDir = Path.Combine(Application.persistentDataPath, BundleFolder);
             if (Directory.Exists(bundleDir))
@@ -65,6 +71,18 @@ namespace RoR2iOS
             Debug.Log("[R2] PlatformSystems.Init ban iOS (offline)");
             var phys = new PhysicalFileSystem();
             RoR2Application.cloudStorage = new SubFileSystem(phys, phys.ConvertPathFromInternal(Application.persistentDataPath));
+            // RoR2Application.fileSystem gốc trỏ vào <app>/Data (chỉ đọc trên iOS), nhưng game ghi vào đó: Config/config.cfg,
+            // RunReports/History (Morgue), bad_profiles.log. Thay bằng Library/RoR2/data; mỗi lần mở chép lại các file
+            // Config của game (game không có config.cfg nên cài đặt người chơi lưu không bị đè).
+            var data = Path.Combine(Environment.CurrentDirectory, "data");
+            var cfgSrc = Path.Combine(Application.dataPath, "Config");
+            var cfgDst = Path.Combine(data, "Config");
+            Directory.CreateDirectory(cfgDst);
+            int n = 0;
+            foreach (var f in Directory.GetFiles(cfgSrc)) { File.Copy(f, Path.Combine(cfgDst, Path.GetFileName(f)), true); n++; }
+            var prop = typeof(RoR2Application).GetProperty("fileSystem", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            prop.SetValue(null, new SubFileSystem(phys, phys.ConvertPathFromInternal(data)));
+            Debug.Log("[R2] fileSystem -> " + data + ", chep " + n + " file Config");
             PlatformSystems.platformStrings = new[] { "pc" };
             PlatformSystems.platformManager = new PlatformManager();
             PlatformSystems.userManager = new UserManagerDummy();
