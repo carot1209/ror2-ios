@@ -12,7 +12,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 120
+    # Code IL2CPP của cả game ~1,2 GB C++; 120 phút đủ cho app thử nhưng có thể không đủ cho game.
+    timeout-minutes: 300
     env:
       GH_TOKEN: ${{ secrets.ASSETS_TOKEN }}
       TAG: ${{ inputs.tag }}
