@@ -1,0 +1,10 @@
+{
+    "name": "RoR2iOS",
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "noEngineReferences": false
+}

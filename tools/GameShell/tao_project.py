@@ -4,14 +4,22 @@ Vì sao: bản PC đóng toàn bộ code game (kể cả Assembly-CSharp) thành
 các DLL đó vào Assets/Plugins là có đúng bộ code của bản gốc cho IL2CPP. Không phải dịch ngược hay dựng lại script.
 
 Gọi (Git Bash):
-  python -I tools/GameShell/tao_project.py "<thư mục Risk of Rain 2_Data của bản cài>" C:/port/ror2/data/spike/GameShell
+  python -I tools/GameShell/tao_project.py "<thư mục Risk of Rain 2_Data của bản cài>" C:/port/ror2/data/spike/GameShell [<thư mục DLL đã vá> <thư mục RoR2iOS riêng>]
   "/c/Program Files/Unity 2021.3.45f2/Editor/Unity.exe" -batchmode -quit -buildTarget iOS \\
     -projectPath C:/port/ror2/data/spike/GameShell -executeMethod ShellBuild.IOS -logFile C:/port/ror2/data/spike/out/shell_ios.log
+<thư mục DLL đã vá>: kết quả R2Patcher (RoR2.dll có móc iOS); DLL trong đó thay bản gốc. Kèm theo, assembly RoR2iOS
+(tools/GameShell/RoR2iOS: hệ thống chơi offline thay EOS) được chép vào Assets/RoR2iOS.
+<thư mục RoR2iOS riêng>: các file .cs viết theo code game đã dịch ngược (NetworkManagerSystemIOS.cs). KHÔNG để ở repo mở;
+nằm ở data/ios_private/RoR2iOS trên máy và trong release của ror2-assets.
 Chỉ đọc thư mục game. Từ chối ghi vào thư mục có "Epic Games"."""
 import json, os, shutil, sys
 
 UNITY = "C:/Program Files/Unity 2021.3.45f2/Editor/Data/Resources/PackageManager/BuiltInPackages"
 game, proj = sys.argv[1], os.path.abspath(sys.argv[2])
+patched = sys.argv[3] if len(sys.argv) > 3 else None
+private = sys.argv[4] if len(sys.argv) > 4 else None
+if patched and not private:
+    sys.exit("can ca <thu muc RoR2iOS rieng> khi dung DLL da va")
 if "epic games" in proj.lower():
     sys.exit("Tu choi ghi vao thu muc game")
 
@@ -20,12 +28,16 @@ pre = [n for n, t in zip(j["names"], j["types"]) if t == 16]
 plug = os.path.join(proj, "Assets/Plugins/Game")
 os.makedirs(plug, exist_ok=True)
 for n in pre:
-    shutil.copy2(os.path.join(game, "Managed", n), os.path.join(plug, n))
+    src = os.path.join(patched, n) if patched and os.path.isfile(os.path.join(patched, n)) else os.path.join(game, "Managed", n)
+    if src.startswith(patched or "\0"):
+        print("dung ban da va:", n)
+    shutil.copy2(src, os.path.join(plug, n))
 
 # Giữ toàn bộ DLL game: kiểu chỉ được dùng qua reflection hoặc qua dữ liệu trong bundle sẽ bị IL2CPP strip,
 # vì bundle không nằm trong project nên Unity không thấy chúng được dùng.
 with open(os.path.join(proj, "Assets/link.xml"), "w") as f:
-    f.write("<linker>\n" + "".join('  <assembly fullname="%s" preserve="all"/>\n' % n[:-4] for n in pre) + "</linker>\n")
+    keep = [n[:-4] for n in pre] + (["RoR2iOS"] if patched else [])
+    f.write("<linker>\n" + "".join('  <assembly fullname="%s" preserve="all"/>\n' % n for n in keep) + "</linker>\n")
 
 # Chỉ bật các module của engine. Không thêm gói ugui, TextMeshPro, Timeline...: game đã có bản DLL dựng sẵn,
 # thêm gói sẽ sinh assembly thứ hai trùng tên.
@@ -46,4 +58,12 @@ for n in ("ShellProbe.cs", "ShellProbe.asmdef"):
 ios = os.path.join(proj, "Assets/Plugins/iOS")
 os.makedirs(ios, exist_ok=True)
 shutil.copy2(os.path.join(here, "../../native/ios_plugins/RoR2IOSPlugins.m"), os.path.join(ios, "RoR2IOSPlugins.m"))
+if patched:
+    r2 = os.path.join(proj, "Assets/RoR2iOS")
+    os.makedirs(r2, exist_ok=True)
+    for d in (os.path.join(here, "RoR2iOS"), private):
+        for n in os.listdir(d):
+            if n.endswith((".cs", ".asmdef")):
+                shutil.copy2(os.path.join(d, n), os.path.join(r2, n))
+    print("RoR2iOS:", sorted(os.listdir(r2)))
 print("dll", len(pre), "module", len(mods))

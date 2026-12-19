@@ -58,6 +58,9 @@ def main(a):
         os.makedirs(os.path.dirname(d), exist_ok=True)
         shutil.copyfile(os.path.join(conv, f), d)
 
+    # Data/Config: file .cfg game đọc qua RoR2Application.fileSystem (gốc ở Application.dataPath = <app>/Data).
+    shutil.copytree(os.path.join(game, "Config"), os.path.join(data, "Config"), dirs_exist_ok=True)
+
     sa = os.path.join(game, "StreamingAssets")
     raw = os.path.join(data, "Raw")
     n = bo = 0

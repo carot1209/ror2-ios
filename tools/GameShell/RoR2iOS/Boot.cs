@@ -1,0 +1,112 @@
+// Khởi động bản iOS: gắn móc vào RoR2.PlatformSystems (do R2Patcher chèn) để thay EOS bằng hệ thống chơi offline,
+// lưu hồ sơ vào Documents, và cho Addressables đọc bundle từ Documents nếu có.
+// Quyền DLC: entitlementsSystem = null -> không mở DLC. Chưa có cách chứng minh sở hữu hợp lệ trên iOS; KHÔNG giả lập.
+using System;
+using System.IO;
+using Path = System.IO.Path;
+using RoR2;
+using RoR2.Networking;
+using Assets.RoR2.Scripts.Platform;
+using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.ResourceLocations;
+using Zio.FileSystems;
+
+namespace RoR2iOS
+{
+    public static class Boot
+    {
+        // Bundle đặt ở Documents/<BundleFolder>/<tên>.bundle (người dùng chép một lần). Không có thì đọc trong app.
+        public const string BundleFolder = "RoR2Bundles";
+        static string bundleDir;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Register()
+        {
+            PlatformSystems.iosHook = Hook;
+            bundleDir = Path.Combine(Application.persistentDataPath, BundleFolder);
+            if (Directory.Exists(bundleDir))
+            {
+                Addressables.InternalIdTransformFunc = Redirect;
+                Debug.Log("[R2] bundle doc tu " + bundleDir);
+            }
+            else Debug.Log("[R2] khong co " + bundleDir + ", bundle doc trong app");
+            Debug.Log("[R2] da gan moc iOS");
+        }
+
+        static string Redirect(IResourceLocation loc)
+        {
+            var id = loc.InternalId;
+            if (id != null && id.EndsWith(".bundle", StringComparison.Ordinal))
+            {
+                var p = Path.Combine(bundleDir, Path.GetFileName(id));
+                if (File.Exists(p)) return p;
+            }
+            return id;
+        }
+
+        static bool Hook(string name, object arg)
+        {
+            try
+            {
+                switch (name)
+                {
+                    case "Init": InitPlatform(); return true;
+                    case "InitNetworkManagerSystem": InitNetwork((GameObject)arg); return true;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[R2] moc " + name + " loi: " + e); throw; }
+            return false;
+        }
+
+        // Giống PlatformSystems.Init của game, thay các lớp EOS bằng lớp offline.
+        static void InitPlatform()
+        {
+            Debug.Log("[R2] PlatformSystems.Init ban iOS (offline)");
+            var phys = new PhysicalFileSystem();
+            RoR2Application.cloudStorage = new SubFileSystem(phys, phys.ConvertPathFromInternal(Application.persistentDataPath));
+            PlatformSystems.platformStrings = new[] { "pc" };
+            PlatformSystems.platformManager = new PlatformManager();
+            PlatformSystems.userManager = new UserManagerDummy();
+            PlatformSystems.textDataManager = new StreamingAssetsTextDataManager();
+            PlatformSystems.saveSystem = new SaveSystemIOS();
+            PlatformSystems.achievementSystem = new AchievementSystemIOS();
+            PlatformSystems.lobbyManager = new LobbyManagerIOS();
+            PlatformSystems.statManager = null;
+            PlatformSystems.friendsManager = null;
+            PlatformSystems.entitlementsSystem = null;
+            PlatformSystems.activityManager = new ActivityManager();
+            PlatformSystems.activityManager.Initialize();
+            PlatformSystems.saveSystem.InitializeSaveSystem();
+            UserProfile.GenerateSaveFieldFunctions();
+            RoR2Application.onUpdate += PlatformSystems.saveSystem.StaticUpdate;
+            RoR2Application.onShutDown = (Action)Delegate.Combine(RoR2Application.onShutDown, new Action(() =>
+            {
+                PlatformSystems.saveSystem.Shutdown();
+                PlatformSystems.lobbyManager.Shutdown();
+            }));
+            Debug.Log("[R2] luu ho so tai " + Application.persistentDataPath);
+        }
+
+        static void InitNetwork(GameObject go)
+        {
+            if (go.GetComponent<NetworkManagerSystem>() != null) return;
+            var nm = go.AddComponent<NetworkManagerSystemIOS>();
+            PlatformSystems.networkManager = nm;
+            var cfg = go.GetComponent<NetworkManagerConfiguration>();
+            if (cfg == null) { Debug.LogError("Missing NetworkManagerConfiguration on NetworkManagerPrefab"); return; }
+            nm.Init(cfg);
+            Debug.Log("[R2] NetworkManagerSystemIOS san sang");
+        }
+    }
+
+    public class SaveSystemIOS : SaveSystemSteam
+    {
+        public override string GetPlatformUsernameOrDefault(string defaultName) => defaultName;
+    }
+
+    public class AchievementSystemIOS : AchievementSystem
+    {
+        public override void AddAchievement(string achievementName) { }
+    }
+}
