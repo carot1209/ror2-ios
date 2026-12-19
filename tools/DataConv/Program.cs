@@ -1,6 +1,6 @@
-// Chuyển 5 file dữ liệu ngoài bundle của bản PC (globalgamemanagers, *.assets, level0) sang iOS, giữ nguyên mọi object khác.
+// Chuyển 6 file dữ liệu ngoài bundle của bản PC (globalgamemanagers, *.assets, level0) sang iOS, giữ nguyên mọi object khác.
 // Vì sao chuyển thẳng thay vì AssetRipper: giữ MonoScript (thứ tự script), PPtr nội bộ, bảng ResourceManager (HANDOFF 7D).
-// Làm: nền tảng 19 -> 9; Texture2D DXT1/DXT5 -> RGBA32 (A13 không đọc BC); chép các file .resS.
+// Làm: nền tảng 19 -> 9; Texture2D/Cubemap nén BC -> ASTC (A13 không đọc BC; xem TexConv.cs); chép các file .resS.
 // Shader KHÔNG làm ở đây: chạy ShaderGraft --kho trên file ra (xem đầu ShaderGraft/Program.cs).
 // Gọi: dotnet run -c Release -- <thư mục Data của game> <thư mục ra> <kho.assets>
 // Tự kiểm tra: đọc lại file ra; số object, pathID, loại phải trùng; object không sửa phải giống từng byte.
@@ -8,7 +8,9 @@ using AssetsTools.NET; using AssetsTools.NET.Extra;
 string src = Path.GetFullPath(args[0]), dst = Path.GetFullPath(args[1]), kho = Path.GetFullPath(args[2]);
 if (dst.Contains("Epic Games", StringComparison.OrdinalIgnoreCase) || src == dst) { Console.Error.WriteLine("Tu choi ghi vao thu muc game"); return 2; }
 Directory.CreateDirectory(dst);
-string[] files = { "globalgamemanagers", "globalgamemanagers.assets", "level0", "resources.assets", "sharedassets0.assets" };
+// Resources/unity_builtin_extra: shader/texture dựng sẵn của Unity (UI/Default...) mà các file khác trỏ tới theo pathID; bản game là D3D11.
+// "unity default resources" thì KHÔNG chuyển: lấy bản iOS do Unity xuất (cùng phiên bản, cùng pathID).
+string[] files = { "globalgamemanagers", "globalgamemanagers.assets", "level0", "resources.assets", "sharedassets0.assets", "Resources/unity_builtin_extra" };
 foreach (var n in files)
 {
     var am = new AssetsManager(); var inst = am.LoadAssetsFile(Path.Combine(src, n), false); var f = inst.file;
@@ -16,30 +18,27 @@ foreach (var n in files)
     int got = Kho.Inject(f, kho);
     f.Metadata.TargetPlatform = 9;
     var changed = new HashSet<long>();
-    foreach (var a in f.GetAssetsOfType(28))
+    foreach (var a in f.GetAssetsOfType(28).Concat(f.GetAssetsOfType(89)))
     {
         var t = am.GetBaseField(inst, a);
         int fmt = t["m_TextureFormat"].AsInt, w = t["m_Width"].AsInt, h = t["m_Height"].AsInt, mips = t["m_MipCount"].AsInt, imgs = Math.Max(1, t["m_ImageCount"].AsInt);
         string tn = t["m_Name"].AsString;
-        if (fmt is not (10 or 12)) continue;  // 10 DXT1, 12 DXT5; định dạng khác (RGB24, RGBA32, ARGB32) A13 đọc được
+        if (!TexConv.IsBC(fmt)) continue;  // định dạng không nén (RGB24, RGBA32, ARGB32...) A13 đọc được
         var data = t["image data"].AsByteArray; var sd = t["m_StreamData"]; long size = sd["size"].AsLong;
         if (size > 0)
         {
             using var rs = File.OpenRead(Path.Combine(src, Path.GetFileName(sd["path"].AsString)));
             data = new byte[size]; rs.Position = sd["offset"].AsLong; rs.ReadExactly(data);
         }
-        var o = new MemoryStream(); int pos = 0;
-        for (int im = 0; im < imgs; im++) for (int m = 0; m < mips; m++) o.Write(Dxt.Decode(data, ref pos, Math.Max(1, w >> m), Math.Max(1, h >> m), fmt == 12));
-        if (pos != data.Length) throw new Exception($"{n}/{tn}: doc {pos}/{data.Length} byte DXT");
-        var r = o.ToArray();
+        var (nf, r) = TexConv.ToAstc(fmt, data, w, h, mips, imgs, tn);
         // Dữ liệu mới nằm ngay trong object; phần cũ trong .resS bỏ đó (vài MB, không ai đọc nữa).
-        t["m_TextureFormat"].AsInt = 4; t["image data"].AsByteArray = r; t["m_CompleteImageSize"].AsLong = r.Length / imgs;
+        t["m_TextureFormat"].AsInt = nf; t["image data"].AsByteArray = r; t["m_CompleteImageSize"].AsLong = r.Length / imgs;
         sd["offset"].AsLong = 0; sd["size"].AsLong = 0; sd["path"].AsString = "";
         a.SetNewData(t); changed.Add(a.PathId);
-        Console.WriteLine($"  {n}: {tn} {w}x{h} mip={mips} DXT{(fmt == 12 ? 5 : 1)} -> RGBA32 {r.Length}");
+        Console.WriteLine($"  {n}: {tn} {w}x{h} mip={mips} fmt {fmt} {data.Length} -> ASTC fmt {nf} {r.Length}");
     }
     f.Metadata.TypeTreeEnabled = false;
-    string outp = Path.Combine(dst, n), tmp = outp + ".tam";
+    string outp = Path.Combine(dst, n), tmp = outp + ".tam"; Directory.CreateDirectory(Path.GetDirectoryName(outp));
     using (var wr = new AssetsFileWriter(tmp)) f.Write(wr, 0);
     Check(Path.Combine(src, n), tmp, changed);
     File.Move(tmp, outp, true);
