@@ -9,7 +9,9 @@ Unity.ResourceManager.dll). Một bundle có m_Crc khác 0; bundle đã chuyển
 trắng cho đủ độ dài cũ, vì chuỗi trong m_ExtraDataString có tiền tố độ dài).
 
 Gọi (Git Bash):
-  python -I tools/GameShell/ghep_ipa.py <app.ipa từ CI> <thư mục bundle LZ4> "<thư mục Risk of Rain 2_Data>" <ipa ra>
+  python -I tools/GameShell/ghep_ipa.py <app.ipa từ CI> <thư mục bundle LZ4> "<thư mục Risk of Rain 2_Data>" <ipa ra> [--chi-app]
+--chi-app: chỉ sửa catalog, KHÔNG thêm bundle (IPA ~80 MB). Bundle khi đó đọc từ Documents/RoR2Bundles trên máy
+(Boot.Redirect), người dùng chép một lần bằng gói của goi_du_lieu.py. Người dùng yêu cầu 19/12: mỗi bản mới chỉ build IPA.
 Kiểm sau khi ghi: đủ số bundle, cỡ từng bundle, catalog đúng, zip đọc lại được (CRC zip từng file)."""
 import base64, json, os, re, sys, zipfile
 
@@ -39,7 +41,8 @@ def sua_catalog(raw: bytes):
 
 
 def main(a):
-    ipa_vao, bdir, game, ipa_ra = a[:4]
+    chi_app = "--chi-app" in a
+    ipa_vao, bdir, game, ipa_ra = [x for x in a if x != "--chi-app"][:4]
     if "epic games" in os.path.abspath(ipa_ra).lower():
         sys.exit("Tu choi ghi vao thu muc game")
     sa = os.path.join(game, "StreamingAssets", "aa")
@@ -70,7 +73,7 @@ def main(a):
             ni.compress_type = info.compress_type
             zo.writestr(ni, data)
         tong = 0
-        for f in goc:
+        for f in ([] if chi_app else goc):
             p = os.path.join(bdir, f)
             ni = zipfile.ZipInfo(base + "StandaloneWindows64/" + f, (2026, 1, 1, 0, 0, 0))
             ni.external_attr = 0o100644 << 16
@@ -82,11 +85,12 @@ def main(a):
                         break
                     d.write(b)
             tong += os.path.getsize(p)
-        print(f"them {len(goc)} bundle, {tong / 1e9:.2f} GB")
+        if not chi_app:
+            print(f"them {len(goc)} bundle, {tong / 1e9:.2f} GB")
     # Kiểm lại
     zk = zipfile.ZipFile(ipa_ra)
     ten = {i.filename: i.file_size for i in zk.infolist()}
-    for f in goc:
+    for f in ([] if chi_app else goc):
         if ten.get(base + "StandaloneWindows64/" + f) != os.path.getsize(os.path.join(bdir, f)):
             sys.exit("Sai co bundle trong IPA: " + f)
     if zk.read(cat_name) != cat:
@@ -94,6 +98,11 @@ def main(a):
     hong = zk.testzip()
     if hong:
         sys.exit("Zip hong o " + hong)
+    if chi_app:
+        if any("/StandaloneWindows64/" in n for n in ten):
+            sys.exit("--chi-app nhung IPA van co bundle")
+        print(f"kiem OK (chi app, bundle doc tu Documents/RoR2Bundles): catalog dung, zip doc lai duoc; {os.path.getsize(ipa_ra) / 1e6:.0f} MB")
+        return
     print(f"kiem OK: {len(goc)}/{len(goc)} bundle dung co, catalog dung, zip doc lai duoc; {os.path.getsize(ipa_ra) / 1e9:.2f} GB")
 
 
