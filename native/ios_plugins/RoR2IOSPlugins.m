@@ -91,6 +91,13 @@ __attribute__((constructor)) static void r2_early_init(void)
             fprintf(stderr, "[R2] Data/%s: %s\n", p.UTF8String,
                     [fm fileExistsAtPath:[data stringByAppendingPathComponent:p]] ? "CO" : "KHONG");
         fprintf(stderr, "[R2] Documents: %s\n", docs.UTF8String);
+        // Bundle (2,6 GB) nằm trong Documents nhưng chép lại được từ PC: không để iCloud/Finder sao lưu. Hồ sơ người chơi vẫn được sao lưu.
+        for (NSString *n in [fm contentsOfDirectoryAtPath:docs error:nil]) {
+            if (![n hasPrefix:@"RoR2Bundles"]) continue;
+            NSError *e = nil;
+            BOOL ok = [[NSURL fileURLWithPath:[docs stringByAppendingPathComponent:n]] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&e];
+            fprintf(stderr, "[R2] khong sao luu %s: %s\n", n.UTF8String, ok ? "OK" : e.description.UTF8String);
+        }
         r2_start_monitor();
     }
 }

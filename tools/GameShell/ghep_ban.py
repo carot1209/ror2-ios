@@ -2,7 +2,7 @@
 
 Gọi:
   python -I tools/GameShell/ghep_ban.py <project Xcode của GameShell> <thư mục dữ liệu đã chuyển> \
-      <thư mục Risk of Rain 2_Data của bản cài> <thư mục ra> [--bundle <thư mục bundle đã chuyển>] [--zip]
+      <thư mục Risk of Rain 2_Data của bản cài> <thư mục ra> [--bundle <thư mục bundle đã chuyển>] [--ban 1.13] [--zip]
 
 - <thư mục dữ liệu đã chuyển>: kết quả DataConv + ShaderGraft --kho (globalgamemanagers, *.assets, level0, .resS,
   Resources/unity_builtin_extra).
@@ -12,6 +12,7 @@ Gọi:
   (âm thanh Wwise, chưa có thư viện Wwise iOS).
 - Đổi tên app thành "Risk of Rain 2", bundle id local.ror2.ios (giữ cố định từ bản này để Documents không đổi chỗ).
 - Thư mục ra phải chưa tồn tại hoặc rỗng. Không bao giờ ghi vào thư mục game.
+- --ban: số phiên bản (CFBundleShortVersionString), in ở dòng đầu ror2_log.txt để biết log của bản nào.
 - --zip: nén thành <thư mục ra>.zip (xcode.zip cho workflow build-ipa).
 Icon: chạy tools/GameShell/icon.ps1 -Xcode <thư mục ra> trước khi nén (script này tự gọi nếu có ảnh).
 """
@@ -35,6 +36,10 @@ def main(a):
     if "--bundle" in a:
         bundle_dir = a[a.index("--bundle") + 1]
         a = [x for i, x in enumerate(a) if x != "--bundle" and (i == 0 or a[i - 1] != "--bundle")]
+    ban = None
+    if "--ban" in a:
+        ban = a[a.index("--ban") + 1]
+        a = [x for i, x in enumerate(a) if x != "--ban" and (i == 0 or a[i - 1] != "--ban")]
     a = [x for x in a if not x.startswith("--")]
     xcode, conv, game, out = a
     tu_choi(out)
@@ -90,6 +95,10 @@ def main(a):
     j0 = s.index("<string>", i)
     j1 = s.index("</string>", j0)
     s = s[:j0] + "<string>" + TEN_APP + s[j1:]
+    if ban:
+        j0 = s.index("<string>", s.index("<key>CFBundleShortVersionString</key>"))
+        s = s[:j0] + "<string>" + ban + s[s.index("</string>", j0):]
+        print("phiên bản", ban)
     open(plist, "w", encoding="utf-8", newline="\n").write(s)
     pbx = os.path.join(out, "Unity-iPhone.xcodeproj", "project.pbxproj")
     s = open(pbx, encoding="utf-8").read()

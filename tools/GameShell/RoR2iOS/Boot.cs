@@ -27,6 +27,8 @@ namespace RoR2iOS
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
+            // Debug.Log của Unity kèm cả stack: log v12 dài 106.651 dòng, gần hết là stack của dòng "bundle". Lỗi và exception vẫn giữ stack.
+            Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
             // Thư mục hiện hành trên iOS là "/" (chỉ đọc). ModLoader của game tạo "<thư mục hiện hành>/Mods" trong hàm khởi tạo
             // tĩnh; đo trên iPhone (shell-v7): UnauthorizedAccessException "/Mods", khởi động dừng ở 4%. Chuyển vào Library của app.
             var work = Path.Combine(Path.GetDirectoryName(Application.persistentDataPath), "Library", "RoR2");
@@ -34,15 +36,17 @@ namespace RoR2iOS
             Environment.CurrentDirectory = work;
             Debug.Log("[R2] thu muc hien hanh: " + Environment.CurrentDirectory);
             PlatformSystems.iosHook = Hook;
+            ContentFilter.Install();
             FindBundleDir();
             Addressables.InternalIdTransformFunc = Redirect;
-            // shell-v9 hết RAM khi nạp nội dung (2.299 MB). Texture 1/2 cạnh (= lệnh master_texture_limit 1 của game, chỉnh lại
-            // được trong cài đặt; game lưu giá trị vào config.cfg). Chưa đo được phần texture chiếm bao nhiêu: MemProbe sẽ in.
+            // Texture 1/2 cạnh (= lệnh master_texture_limit 1 của game): v12 còn 126 MB texture so với 361 MB của v10 ở cùng mốc.
+            // Sau khi game đọc config, DefaultSettings đặt lại một lần rồi lưu; từ đó người chơi đổi được trong cài đặt.
             QualitySettings.masterTextureLimit = 1;
             // Shader: đo trên PC, 280 shader game nạp lúc khởi động giải nén ra 362 MB (blob chia đoạn <= 8 MiB); log v10:
             // bước "Shader Loading" tăng RAM ~410 MB. Giữ tối đa 1 đoạn giải nén mỗi shader, đoạn khác giải nén khi cần.
             Shader.maximumChunksOverride = 1;
             Debug.Log("[R2] masterTextureLimit = 1, Shader.maximumChunksOverride = 1");
+            DefaultSettings.Install();
             MemProbe.Install();
             Debug.Log("[R2] da gan moc iOS");
         }
@@ -77,6 +81,11 @@ namespace RoR2iOS
             var zip = Path.Combine(docs, BundleFolder + ".zip");
             if (best >= ExpectedBundles && File.Exists(zip))
             {
+                // Zip không nén (goi_du_lieu.py), nên tổng cỡ bundle phải xấp xỉ cỡ zip; phần dư là tên file và mục lục (< 600 byte/file).
+                long sum = 0;
+                foreach (var f in Directory.GetFiles(bundleDir, "*.bundle")) sum += new FileInfo(f).Length;
+                long extra = new FileInfo(zip).Length - sum;
+                if (extra < 0 || extra > best * 600L) { Debug.LogError($"[R2] GIU LAI zip: bundle {sum} byte khong khop zip (lech {extra}), co the giai nen loi"); return; }
                 try { File.Delete(zip); Debug.Log("[R2] da xoa " + zip + " (da giai nen du)"); }
                 catch (Exception e) { Debug.Log("[R2] khong xoa duoc zip: " + e.Message); }
             }

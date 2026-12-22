@@ -2,10 +2,10 @@
 # Chạy sau khi Unity xuất project Xcode, trước khi nén xcode.zip.
 # Ảnh gốc là hình của game: chỉ nằm ở data\ (không lên repo mở). Dựa trên 07_icon.ps1 của Valheim.
 # Gọi: powershell -ExecutionPolicy Bypass -File tools\GameShell\icon.ps1
-#      [-Anh C:\port\ror2\data\icon_goc.jpg] [-Xcode C:\port\ror2\data\spike\GameShell\Build\ios]
+#      [-Anh C:\port\Risk of Rain 2\data\icon_goc.jpg] [-Xcode C:\port\Risk of Rain 2\data\spike\GameShell\Build\ios]
 param(
-    [string]$Anh   = "C:\port\ror2\data\icon_goc.jpg",
-    [string]$Xcode = "C:\port\ror2\data\spike\GameShell\Build\ios"
+    [string]$Anh   = "C:\port\Risk of Rain 2\data\icon_goc.jpg",
+    [string]$Xcode = "C:\port\Risk of Rain 2\data\spike\GameShell\Build\ios"
 )
 $ErrorActionPreference = "Stop"
 $IconSet = Join-Path $Xcode "Unity-iPhone\Images.xcassets\AppIcon.appiconset"

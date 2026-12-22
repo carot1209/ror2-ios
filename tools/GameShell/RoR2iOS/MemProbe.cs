@@ -17,6 +17,7 @@ namespace RoR2iOS
     public class MemProbe : MonoBehaviour
     {
         static int bundleCount;
+        static readonly System.Collections.Generic.HashSet<string> seen = new System.Collections.Generic.HashSet<string>();
         static int lowMemoryReports;
         const double MB = 1048576.0;
 
@@ -36,20 +37,11 @@ namespace RoR2iOS
         public static void OnLocation(IResourceLocation loc, string id)
         {
             if (id == null || !id.EndsWith(".bundle", StringComparison.Ordinal)) return;
+            // Addressables hỏi đường dẫn hai lần cho mỗi bundle (tính cỡ, rồi mở): chỉ đếm lần đầu. Log trước v13 vì thế đếm gấp đôi.
+            var name = id.Substring(Math.Max(id.LastIndexOf('/'), id.LastIndexOf('\\')) + 1);
+            if (!seen.Add(name)) return;
             bundleCount++;
-            Debug.Log($"[R2] bundle #{bundleCount} t={Time.realtimeSinceStartup:F1} {Path.GetFileName(id)}");
-        }
-
-        // Log v10: masterTextureLimit đặt ở Boot bị đưa về 0 khi game đọc config.cfg (lệnh master_texture_limit, Archive;
-        // config do bản trước lưu). Đặt lại 1 ngay khi Console nạp config xong, trước LoadGameContent. Game lưu lại giá trị 1.
-        bool texSet;
-        void Update()
-        {
-            if (texSet || !RoR2.Console.loadingIsComplete) return;
-            texSet = true;
-            int old = QualitySettings.masterTextureLimit;
-            QualitySettings.masterTextureLimit = 1;
-            Debug.Log($"[R2] sau config: masterTextureLimit {old} -> 1");
+            Debug.Log($"[R2] bundle #{bundleCount} t={Time.realtimeSinceStartup:F1} {name}");
         }
 
         static System.Reflection.FieldInfo pctField = typeof(RoR2.RoR2Application).GetField("loadGameContentPercentage",

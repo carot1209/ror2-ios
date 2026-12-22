@@ -11,9 +11,14 @@
 //     SearchableAttributeNames.txt có sẵn trong game) thay cho ScanAllAssemblies(). Đo trên iPhone 11 Pro Max (shell-v5):
 //     quét reflection mọi thành viên của mọi kiểu trong Awake của scene đầu lâu hơn 19,5 giây, iOS giết app (0x8BADF00D).
 //     Trước khi vá, kiểm file danh sách khớp với attribute thật trong DLL (đọc bằng Cecil); lệch thì dừng.
-//  6. RoR2.dll Console.CacheConVars(): ghi ConVarNames.txt vào Application.temporaryCachePath thay vì streamingAssetsPath.
-//     Đo trên iPhone (shell-v8): UnauthorizedAccessException ".../Data/Raw/ConVarNames.txt", khởi động dừng ở 6%.
-//     Chỗ đọc file (InternalInitConVars*) vẫn đọc bản có sẵn trong StreamingAssets như bản PC.
+//  6. RoR2.dll Console.CacheConVars(): thành hàm rỗng. Hàm gốc quét reflection mọi trường của mọi kiểu rồi ghi ConVarNames.txt vào
+//     StreamingAssets (chỉ đọc trên iOS: shell-v8 dừng ở 6%); log shell-v12: luồng chính đứng tới ~22 giây quanh chỗ này. Ngay sau đó
+//     InternalInitConVarsCoroutine đọc ConVarNames.txt có sẵn và đăng ký lại đúng các ConVar ấy, nên lần quét là thừa.
+//     Trước khi vá, kiểm danh sách phủ hết ConVar tĩnh trong DLL và không có ConVarProvider; lệch thì dừng.
+//  7. AddressablesLoadHelper.CanLoadType(nhãn, gói): hỏi thêm PlatformSystems.iosLoadType(nhãn, gói); trả false thì không nạp loại đó.
+//     Đây là chỗ lọc game có sẵn (JunkContent dùng qua loadOnlyExplicitTypes). Code iOS dùng để không nạp phần nặng của DLC.
+//  8. SystemInitializerAttribute.ExecuteCoroutine và InitDuringStartupPhaseAttribute.Execute: gọi từng hàm khởi tạo qua
+//     PlatformSystems.iosInvoke để code iOS ghi lỗi vào log và đi tiếp; bản gốc để một exception làm chết cả chuỗi khởi động.
 // Gọi: R2Patcher <thư mục Managed của game> <thư mục ra>. Chỉ ghi RoR2.dll vào thư mục ra; DLL gốc không bị sửa.
 using Mono.Cecil; using Mono.Cecil.Cil; using Mono.Cecil.Rocks;
 string src = Path.GetFullPath(args[0]), dst = Path.GetFullPath(args[1]);
@@ -56,13 +61,61 @@ foreach (var ins in rinit.Body.Instructions)
     { ins.Operand = new MethodReference("get_persistentDataPath", mr.ReturnType, mr.DeclaringType); n++; }
 if (n != 1) throw new Exception($"RunReport.Init: thay {n} cho dataPath, mong 1");
 {
+    // 6. ConVar: danh sách có sẵn phải phủ hết ConVar trong DLL thì mới bỏ lần quét.
     var con = m.GetType("RoR2.Console") ?? throw new Exception("khong thay RoR2.Console");
-    var cc = One(con, "CacheConVars", 0); int k = 0;
-    foreach (var ins in cc.Body.Instructions)
-        if (ins.OpCode == OpCodes.Call && ins.Operand is MethodReference mr2 && mr2.DeclaringType.FullName == "UnityEngine.Application" && mr2.Name == "get_streamingAssetsPath")
-        { ins.Operand = new MethodReference("get_temporaryCachePath", mr2.ReturnType, mr2.DeclaringType); k++; }
-    if (k != 1) throw new Exception($"Console.CacheConVars: thay {k} cho streamingAssetsPath, mong 1");
-    Console.WriteLine("  Console.CacheConVars: ghi ConVarNames.txt vao temporaryCachePath");
+    var cl = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(src)!, "StreamingAssets", "ConVarNames.txt")); var have = new HashSet<string>();
+    for (int i = 0; i < cl.Length;) { var tn = cl[i++]; if (tn == "") continue; int c = int.Parse(cl[i++]); for (int q = 0; q < c; q++) have.Add(tn + "|" + cl[i++]); }
+    bool IsConVar(TypeReference t) { var d = t.Resolve()?.BaseType?.Resolve(); while (d != null) { if (d.FullName == "RoR2.ConVar.BaseConVar") return true; d = d.BaseType?.Resolve(); } return false; }
+    var need = new HashSet<string>();
+    foreach (var t in m.GetTypes())
+    {
+        foreach (var f in t.Fields) if (f.IsStatic && !f.FieldType.IsGenericParameter && !f.FieldType.IsArray && IsConVar(f.FieldType)) need.Add(t.FullName.Replace('/', '+') + "|" + f.Name);
+        foreach (var x in t.Methods) if (x.CustomAttributes.Any(c => c.AttributeType.Name == "ConVarProviderAttribute")) throw new Exception("co ConVarProvider: " + x.FullName);
+    }
+    var miss = need.Except(have).ToList();
+    Console.WriteLine($"  ConVar: DLL {need.Count}, file {have.Count}, file thieu {miss.Count}");
+    foreach (var x in miss) Console.WriteLine("    thieu " + x);
+    if (need.Count < 100 || miss.Count > 0) throw new Exception("ConVarNames.txt khong phu het ConVar trong DLL, khong va");
+    var cc = One(con, "CacheConVars", 0); var nb = new MethodBody(cc); nb.GetILProcessor().Emit(OpCodes.Ret); cc.Body = nb;
+    Console.WriteLine("  Console.CacheConVars: bo quet reflection, dung ConVarNames.txt co san");
+}
+{
+    // 7. Bộ lọc loại nội dung.
+    var lt = new FieldDefinition("iosLoadType", FieldAttributes.Public | FieldAttributes.Static, funcT); ps.Fields.Add(lt);
+    var cl = One(m.GetType("RoR2.ContentManagement.AddressablesLoadHelper"), "CanLoadType", 2);
+    if (cl.IsStatic || cl.Parameters[0].ParameterType.FullName != "System.String" || cl.Parameters[1].ParameterType.Name != "ContentPack") throw new Exception("CanLoadType la");
+    var il = cl.Body.GetILProcessor(); var first = cl.Body.Instructions[0];
+    foreach (var x in new[] { il.Create(OpCodes.Ldsfld, lt), il.Create(OpCodes.Brfalse, first), il.Create(OpCodes.Ldsfld, lt), il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Ldarg_2),
+        il.Create(OpCodes.Callvirt, invoke), il.Create(OpCodes.Brtrue, first), il.Create(OpCodes.Ldc_I4_0), il.Create(OpCodes.Ret) }) il.InsertBefore(first, x);
+    Console.WriteLine("  CanLoadType: hoi them iosLoadType");
+}
+{
+    // 8. Gọi hàm khởi tạo qua iosInvoke(đối tượng gọi được: MethodBase hoặc Action, null) -> kết quả.
+    var objT = m.TypeSystem.Object; var fT = m.ImportReference(funcDef).MakeGenericInstanceType(objT, objT, objT);
+    var inv3 = new MethodReference(invDef.Name, invDef.ReturnType, fT) { HasThis = true, CallingConvention = invDef.CallingConvention };
+    foreach (var p in invDef.Parameters) inv3.Parameters.Add(new ParameterDefinition(p.ParameterType));
+    inv3 = m.ImportReference(inv3);
+    var fi = new FieldDefinition("iosInvoke", FieldAttributes.Public | FieldAttributes.Static, fT); ps.Fields.Add(fi);
+    void Reroute(string type, string coroutine, Func<MethodReference, bool> isTarget)
+    {
+        var sm = m.GetType(type).NestedTypes.Single(t => t.Name.StartsWith("<" + coroutine + ">d__")); var mv = sm.Methods.Single(x => x.Name == "MoveNext"); int k = 0;
+        foreach (var ins in mv.Body.Instructions.ToList())
+        {
+            if (ins.OpCode != OpCodes.Callvirt || ins.Operand is not MethodReference mr || !isTarget(mr)) continue;
+            // Hàm phụ tĩnh cùng chữ ký ngăn xếp: nếu có iosInvoke thì gọi nó, không thì gọi như bản gốc.
+            var h = new MethodDefinition("iosCall_" + coroutine, MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, mr.ReturnType);
+            h.Parameters.Add(new ParameterDefinition(mr.DeclaringType)); foreach (var p in mr.Parameters) h.Parameters.Add(new ParameterDefinition(p.ParameterType));
+            var il = h.Body.GetILProcessor(); var goc = il.Create(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldsfld, fi); il.Emit(OpCodes.Brfalse, goc); il.Emit(OpCodes.Ldsfld, fi); il.Emit(OpCodes.Ldarg_0); il.Emit(OpCodes.Ldnull); il.Emit(OpCodes.Callvirt, inv3);
+            if (mr.ReturnType.FullName == "System.Void") il.Emit(OpCodes.Pop); il.Emit(OpCodes.Ret);
+            il.Append(goc); for (int q = 1; q < h.Parameters.Count; q++) il.Emit(OpCodes.Ldarg, h.Parameters[q]); il.Emit(OpCodes.Callvirt, mr); il.Emit(OpCodes.Ret);
+            ps.Methods.Add(h); ins.OpCode = OpCodes.Call; ins.Operand = h; k++;
+        }
+        if (k != 1) throw new Exception($"{type}.{coroutine}: thay {k} cho goi, mong 1");
+        Console.WriteLine($"  {type}.{coroutine}: goi qua iosInvoke");
+    }
+    Reroute("RoR2.SystemInitializerAttribute", "ExecuteCoroutine", r => r.Name == "Invoke" && r.DeclaringType.FullName == "System.Reflection.MethodBase" && r.Parameters.Count == 2);
+    Reroute("RoR2.InitDuringStartupPhaseAttribute", "Execute", r => r.Name == "Invoke" && r.DeclaringType.FullName == "System.Action");
 }
 Console.WriteLine("  RunReport.Init: dataPath -> persistentDataPath");
 asm.Write(Path.Combine(dst, "RoR2.dll"));

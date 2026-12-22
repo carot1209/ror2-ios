@@ -4,9 +4,9 @@ Vì sao: bản PC đóng toàn bộ code game (kể cả Assembly-CSharp) thành
 các DLL đó vào Assets/Plugins là có đúng bộ code của bản gốc cho IL2CPP. Không phải dịch ngược hay dựng lại script.
 
 Gọi (Git Bash):
-  python -I tools/GameShell/tao_project.py "<thư mục Risk of Rain 2_Data của bản cài>" C:/port/ror2/data/spike/GameShell [<thư mục DLL đã vá> <thư mục RoR2iOS riêng>]
+  python -I tools/GameShell/tao_project.py "<thư mục Risk of Rain 2_Data của bản cài>" C:/port/Risk of Rain 2/data/spike/GameShell [<thư mục DLL đã vá> <thư mục RoR2iOS riêng>]
   "/c/Program Files/Unity 2021.3.45f2/Editor/Unity.exe" -batchmode -quit -buildTarget iOS \\
-    -projectPath C:/port/ror2/data/spike/GameShell -executeMethod ShellBuild.IOS -logFile C:/port/ror2/data/spike/out/shell_ios.log
+    -projectPath C:/port/Risk of Rain 2/data/spike/GameShell -executeMethod ShellBuild.IOS -logFile C:/port/Risk of Rain 2/data/spike/out/shell_ios.log
 <thư mục DLL đã vá>: kết quả R2Patcher (RoR2.dll có móc iOS); DLL trong đó thay bản gốc. Kèm theo, assembly RoR2iOS
 (tools/GameShell/RoR2iOS: hệ thống chơi offline thay EOS) được chép vào Assets/RoR2iOS.
 <thư mục RoR2iOS riêng>: các file .cs viết theo code game đã dịch ngược (NetworkManagerSystemIOS.cs). KHÔNG để ở repo mở;
