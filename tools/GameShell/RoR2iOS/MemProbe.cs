@@ -52,8 +52,22 @@ namespace RoR2iOS
             return app != null && pctField != null ? pctField.GetValue(app) + "%" : "?";
         }
 
+#if UNITY_IOS && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void r2_swap_phase(int phase);
+#else
+        static void r2_swap_phase(int phase) { }
+#endif
+        // Báo cho RoR2Swap.m: nạp nội dung xong thì thôi đẩy bộ nhớ của luồng chính sang file (dễ khựng khi chơi).
+        IEnumerator WatchLoad()
+        {
+            while (!RoR2.RoR2Application.loadFinished) yield return null;
+            Report("nap xong");
+            r2_swap_phase(0);
+        }
+
         IEnumerator Start()
         {
+            StartCoroutine(WatchLoad());
             var wait = new WaitForSecondsRealtime(3f);
             while (Time.realtimeSinceStartup < 180f)
             {

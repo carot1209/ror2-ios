@@ -13,6 +13,7 @@ Gọi:
 - Đổi tên app thành "Risk of Rain 2", bundle id local.ror2.ios (giữ cố định từ bản này để Documents không đổi chỗ).
 - Thư mục ra phải chưa tồn tại hoặc rỗng. Không bao giờ ghi vào thư mục game.
 - --ban: số phiên bản (CFBundleShortVersionString), in ở dòng đầu ror2_log.txt để biết log của bản nào.
+- Chuyển hướng malloc của Unity sang RoR2Swap.m (doi_huong_malloc.py) trên bản chép ở <thư mục ra>.
 - --zip: nén thành <thư mục ra>.zip (xcode.zip cho workflow build-ipa).
 Icon: chạy tools/GameShell/icon.ps1 -Xcode <thư mục ra> trước khi nén (script này tự gọi nếu có ảnh).
 """
@@ -108,6 +109,12 @@ def main(a):
     s = s.replace(cu, f"PRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID};")
     open(pbx, "w", encoding="utf-8", newline="\n").write(s)
     print(f"tên app {TEN_APP}, bundle id {BUNDLE_ID}")
+
+    # Bộ nhớ có file phía sau (RoR2Swap.m): Unity gọi r2sw_* thay cho malloc.
+    if not os.path.isfile(os.path.join(out, "Libraries", "Plugins", "iOS", "RoR2Swap.m")):
+        sys.exit("project Xcode thiếu RoR2Swap.m")
+    subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "doi_huong_malloc.py"),
+                    os.path.join(out, "Libraries", "libiPhone-lib.a")], check=True)
 
     icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ps1")
     subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", icon, "-Xcode", out], check=True)

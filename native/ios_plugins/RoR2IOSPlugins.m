@@ -17,6 +17,12 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
+// RoR2Swap.m: bộ nhớ của Unity nằm trên file tạm khi RAM còn ít.
+extern void r2_swap_start(void);
+extern void r2_swap_available(long mb);
+extern void r2_swap_set_phase(int phase);
+extern void r2_swap_report(const char *why);
+
 #define R2_EXPORT __attribute__((visibility("default"), used))
 
 extern int64_t il2cpp_gc_get_used_size(void);
@@ -32,6 +38,7 @@ static void r2_log_memory(const char *why)
         fprintf(stderr, "[R2] RAM chi tiet (%s): tong %.0f MB, dinh %.0f, GPU %.0f, C# %.0f/%.0f\n", why,
                 ti.phys_footprint / MB, ti.ledger_phys_footprint_peak / MB, ti.ledger_tag_graphics_footprint / MB,
                 il2cpp_gc_get_used_size() / MB, il2cpp_gc_get_heap_size() / MB);
+    r2_swap_report(why);
 }
 
 static void r2_start_monitor(void)
@@ -43,6 +50,7 @@ static void r2_start_monitor(void)
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / 4, NSEC_PER_SEC / 20);
     dispatch_source_set_event_handler(timer, ^{
         long mb = (long)(os_proc_available_memory() / 1048576);
+        r2_swap_available(mb);
         if (last < 0 || labs(mb - last) >= 40) { last = mb; fprintf(stderr, "[R2] RAM con: %ld MB\n", mb); }
         if (mb < nextDetail) {
             while (mb < nextDetail && nextDetail > 0) nextDetail -= nextDetail > 800 ? 350 : 150;
@@ -98,8 +106,13 @@ __attribute__((constructor)) static void r2_early_init(void)
             BOOL ok = [[NSURL fileURLWithPath:[docs stringByAppendingPathComponent:n]] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&e];
             fprintf(stderr, "[R2] khong sao luu %s: %s\n", n.UTF8String, ok ? "OK" : e.description.UTF8String);
         }
+        // Bộ nhớ có file phía sau. Đặt file "tat_file_tam.txt" vào Documents để tắt.
+        if ([fm fileExistsAtPath:[docs stringByAppendingPathComponent:@"tat_file_tam.txt"]]) fprintf(stderr, "[R2] file tam: TAT theo tat_file_tam.txt\n");
+        else r2_swap_start();
         r2_start_monitor();
     }
 }
 
+// C# gọi: 1 = đang nạp nội dung lúc mở game, 0 = xong (xem R2SwapWants trong RoR2Swap.m).
+R2_EXPORT void r2_swap_phase(int phase) { r2_swap_set_phase(phase); r2_log_memory(phase ? "nap noi dung" : "nap xong"); }
 R2_EXPORT int64_t r2_available_memory(void) { return (int64_t)os_proc_available_memory(); }

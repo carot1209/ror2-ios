@@ -57,7 +57,8 @@ for n in ("ShellProbe.cs", "ShellProbe.asmdef"):
 # Plugin native (log vào Documents, đo RAM): Unity chép mọi file trong Assets/Plugins/iOS vào project Xcode.
 ios = os.path.join(proj, "Assets/Plugins/iOS")
 os.makedirs(ios, exist_ok=True)
-shutil.copy2(os.path.join(here, "../../native/ios_plugins/RoR2IOSPlugins.m"), os.path.join(ios, "RoR2IOSPlugins.m"))
+for n in ("RoR2IOSPlugins.m", "RoR2Swap.m"):
+    shutil.copy2(os.path.join(here, "../../native/ios_plugins", n), os.path.join(ios, n))
 # Wwise rỗng do R2Patcher sinh (cùng với AK.Wwise.Unity.API.dll đã đổi DllImport sang __Internal).
 if patched:
     shutil.copy2(os.path.join(patched, "AkStub.c"), os.path.join(ios, "AkStub.c"))

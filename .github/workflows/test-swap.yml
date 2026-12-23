@@ -1,0 +1,20 @@
+# Thử bộ nhớ có file phía sau (native/ios_plugins/RoR2Swap.m) trên macOS arm64, và biên dịch thử cho iOS. Chỉ dùng mã tự viết.
+name: test-swap
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Biên dịch cho iOS
+        run: |
+          for f in RoR2IOSPlugins RoR2Swap; do
+            xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 -fobjc-arc -O2 -Wall -c native/ios_plugins/$f.m -o "$RUNNER_TEMP/$f.o"
+          done
+          test "$(nm "$RUNNER_TEMP/RoR2Swap.o" | grep -cE ' T _r2sw_(malloc|free|realloc|malloc_size)$')" = 4
+      - name: Chạy trên macOS
+        run: clang -arch arm64 -fobjc-arc -O2 -Wall -framework Foundation -o "$RUNNER_TEMP/t" native/tests/test_swap.m && "$RUNNER_TEMP/t"
